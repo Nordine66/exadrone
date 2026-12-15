@@ -156,7 +156,8 @@ module.exports = async (req, res) => {
     case 'blog-writer': return handleBlogWriter(req, res)
     case 'followup': return handleFollowup(req, res)
     case 'outreach': return handleOutreach(req, res)
-    default: return res.status(400).json({ error: 'agent requis : blog-writer, followup ou outreach' })
+    case 'alice': return handleAlice(req, res)
+    default: return res.status(400).json({ error: 'agent requis : blog-writer, followup, outreach ou alice' })
   }
 }
 
@@ -1278,6 +1279,41 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
   })
 
   return results
+}
+
+// ── Alice (veille des marchés publics BOAMP) ─────────────────────────────────────
+// Daily cron (vercel.json) or the « Lancer maintenant » button. She never
+// writes to a buyer: the only email is the digest to NOTIFICATION_EMAIL.
+// ?dry_run=1 stores and scores but sends no digest.
+async function handleAlice(req, res) {
+  const supabase = getSupabase()
+  if (await isAgentBlocked(supabase, 'alice')) return res.status(200).json({ message: 'Alice est en pause — aucune veille.' })
+  const { runAlice } = require('../../lib/alice')
+  const dryRun = req.query.dry_run === '1'
+  const sendDigest = async ({ subject, html }) => {
+    if (!process.env.RESEND_API_KEY || !process.env.NOTIFICATION_EMAIL) throw new Error('RESEND_API_KEY ou NOTIFICATION_EMAIL manquant')
+    const { Resend } = require('resend')
+    const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
+      from: 'Alice - Exadrone Enterprise <contact@exadrone-enterprise.com>',
+      to: process.env.NOTIFICATION_EMAIL,
+      subject,
+      html
+    })
+    if (error) throw new Error(error.message || 'Resend error')
+  }
+  try {
+    const result = await runAlice({ supabase, dryRun, trigger: isCronCall(req) ? 'cron' : 'admin', sendDigest })
+    const { digest, ...summary } = result
+    await logActivity(supabase, {
+      agent: 'alice', kind: 'tender_watch',
+      summary: `Veille BOAMP${dryRun ? ' (essai sans email)' : ''} : ${summary.fetched} avis lus, ${summary.kept_tenders} appel(s) d'offres et ${summary.kept_awards} attribution(s) retenus, ${summary.scored} noté(s)${summary.pending_scoring ? `, ${summary.pending_scoring} en attente de notation` : ''}, récapitulatif ${summary.digest_sent ? `envoyé (${summary.digest_count})` : 'non envoyé'}`,
+      meta: summary
+    })
+    return res.status(200).json(summary)
+  } catch (e) {
+    console.error('Alice error:', e)
+    return res.status(500).json({ error: e.message })
+  }
 }
 
 // Internals for scripts/test-agents-dry-run.js (no network side effect by themselves).

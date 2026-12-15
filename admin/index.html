@@ -403,6 +403,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><circle cx="12" cy="14" r="2.5"/></svg>
           Toitures
         </button>
+        <button class="tab nav-item" data-tab="alice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/><path d="M12 9h.01"/></svg>
+          Alice - Appels d'offres
+        </button>
         <button class="tab nav-item" data-tab="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
           Vue d'ensemble
@@ -492,6 +496,9 @@
 
         <!-- DEVIS TAB — built by admin/devis-editor.js -->
         <div class="tab-content" id="tab-devis"></div>
+
+        <!-- ALICE TAB — built by admin/alice.js -->
+        <div class="tab-content" id="tab-alice"></div>
 
         <!-- TOITURES TAB — built by admin/toitures.js -->
         <div class="tab-content" id="tab-toitures"></div>
@@ -891,6 +898,7 @@ authInput.addEventListener('keydown', e => { if (e.key === 'Enter') authBtn.clic
 const TAB_META = {
   agents: { title: 'Agents IA', subtitle: 'Supervisez Victoria, Marco, Chloé et Hugo' },
   devis: { title: 'Devis personnalisés', subtitle: "Décrivez le devis à l'IA, ajustez, ajoutez vos photos, téléchargez le PDF" },
+  alice: { title: "Alice - Appels d'offres", subtitle: 'Veille BOAMP notée chaque matin — Alice ne contacte jamais un acheteur' },
   toitures: { title: 'Prospection toitures', subtitle: "Repérez les grands toits sales d'une zone et à qui ils appartiennent" },
   overview: { title: "Vue d'ensemble", subtitle: 'Activité commerciale récente' },
   leads: { title: 'Leads', subtitle: 'Toutes les demandes de devis reçues sur le site' },
@@ -926,6 +934,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'analytics' && !isFresh('analytics')) loadAnalytics()
     if (name === 'devis' && window.DevisEditor) window.DevisEditor.open()
     if (name === 'toitures' && window.Toitures) window.Toitures.open()
+    if (name === 'alice' && window.Alice) window.Alice.open()
   })
 })
 
@@ -1901,5 +1910,6 @@ function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '�
 <script src="/admin/devis-template.js"></script>
 <script src="/admin/devis-editor.js"></script>
 <script src="/admin/toitures.js"></script>
+<script src="/admin/alice.js"></script>
 </body>
 </html>

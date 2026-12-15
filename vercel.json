@@ -70,6 +70,10 @@
     {
       "path": "/api/agents/tasks?agent=followup",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=alice",
+      "schedule": "30 5 * * *"
     }
   ],
   "redirects": [

@@ -33,6 +33,7 @@ module.exports = async (req, res) => {
     case 'roofs': return handleRoofs(req, res, supabase)
     case 'roof-photo': return handleRoofPhoto(req, res, supabase)
     case 'agent-health': return handleAgentHealth(req, res, supabase)
+    case 'tenders': return handleTenders(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -1067,4 +1068,63 @@ async function handleAgentHealth(req, res, supabase) {
     },
     queue
   })
+}
+
+// ── tenders (onglet « Alice - Appels d'offres ») ─────────────────────────────────
+const TENDER_STATUSES = ['Nouveau', 'À étudier', 'Dossier en cours', 'Répondu', 'Gagné', 'Perdu', 'Ignoré']
+const TENDER_DECISIONS = ['À répondre', 'À étudier', 'Sous-traitance', 'Ignorer']
+
+async function handleTenders(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const { view, id, action } = req.query || {}
+
+  if (req.method === 'GET' && view === 'awards') {
+    const { data, error } = await supabase.from('tender_awards').select('*').order('published_on', { ascending: false }).limit(300)
+    if (error) return res.status(500).json({ error: error.message })
+    return res.status(200).json({ data })
+  }
+  if (req.method === 'GET' && view === 'runs') {
+    const { data, error } = await supabase.from('alice_runs').select('*').order('started_at', { ascending: false }).limit(30)
+    if (error) return res.status(500).json({ error: error.message })
+    return res.status(200).json({ data })
+  }
+  if (req.method === 'GET') {
+    let q = supabase.from('tenders').select('id, idweb, objet, buyer, departments, deadline, url, score, decision, analysis, status, notes, draft, draft_at, correction_ids, corrected_at, cancelled, scored_at, score_error, published_on, keywords')
+    const { decision, status, department, deadline_days } = req.query
+    if (decision && TENDER_DECISIONS.includes(decision)) q = q.eq('decision', decision)
+    if (status && TENDER_STATUSES.includes(status)) q = q.eq('status', status)
+    if (department && /^[0-9AB]{2,3}$/i.test(department)) q = q.contains('departments', [department.toUpperCase()])
+    if (deadline_days && Number(deadline_days) > 0) q = q.gte('deadline', new Date().toISOString()).lte('deadline', new Date(Date.now() + Number(deadline_days) * 86400000).toISOString())
+    const { data, error } = await q.order('score', { ascending: false, nullsFirst: false }).order('deadline', { ascending: true }).limit(300)
+    if (error) return res.status(500).json({ error: error.message })
+    return res.status(200).json({ data, statuses: TENDER_STATUSES, decisions: TENDER_DECISIONS })
+  }
+  if (req.method === 'PATCH') {
+    if (!id) return res.status(400).json({ error: 'id requis' })
+    const { status, notes } = req.body || {}
+    const update = { updated_at: new Date().toISOString() }
+    if (status !== undefined) {
+      if (!TENDER_STATUSES.includes(status)) return res.status(400).json({ error: 'statut invalide' })
+      update.status = status
+    }
+    if (notes !== undefined) update.notes = String(notes).slice(0, 10000)
+    const { error } = await supabase.from('tenders').update(update).eq('id', id)
+    if (error) return res.status(500).json({ error: error.message })
+    return res.status(200).json({ ok: true })
+  }
+  if (req.method === 'POST' && action === 'prepare') {
+    if (!id) return res.status(400).json({ error: 'id requis' })
+    const { data: tender, error } = await supabase.from('tenders').select('*').eq('id', id).single()
+    if (error || !tender) return res.status(404).json({ error: 'Appel d\'offres introuvable' })
+    try {
+      const { prepareResponse } = require('../../lib/alice/prepare')
+      const draft = await prepareResponse(tender, { supabase })
+      await supabase.from('tenders').update({ draft, draft_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id)
+      await logActivity(supabase, { agent: 'alice', kind: 'admin_action', summary: `Brouillon de réponse préparé pour « ${tender.objet.slice(0, 120)} » (${tender.idweb})` })
+      return res.status(200).json({ draft })
+    } catch (e) {
+      return res.status(502).json({ error: `Brouillon impossible : ${e.message}` })
+    }
+  }
+  return res.status(405).json({ error: 'Method not allowed' })
 }
