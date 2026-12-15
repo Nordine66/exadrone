@@ -248,7 +248,8 @@ TITLE:[titre H1 exact, 45-55 caractères]${instructionsPromptBlock(marcoAgent)}`
     const metaMatch = articleRaw.match(/^META:(.+)$/m)
     const titleMatch = articleRaw.match(/^TITLE:(.+)$/m)
 
-    const slug = (slugMatch?.[1] || generateSlug(topic.topic)).trim()
+    // The model's slug is normalized too: never a word cut in half.
+    const slug = generateSlug(slugMatch?.[1]?.trim() || topic.topic)
     const title = (titleMatch?.[1] || topic.topic).trim()
 
     const contentHtml = articleRaw
@@ -317,16 +318,23 @@ TITLE:[titre H1 exact, 45-55 caractères]${instructionsPromptBlock(marcoAgent)}`
   }
 }
 
+// kebab-case, accents removed, at most 60 characters, cut only between two
+// words (existing slugs are left untouched — new articles only).
+const SLUG_MAX = 60
 function generateSlug(text) {
-  return text
+  const full = String(text || '')
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’]/g, '-')
+    .replace(/[^a-z0-9\s-]/g, ' ')
     .trim()
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 60)
+    .replace(/[\s-]+/g, '-')
+    .replace(/^-|-$/g, '')
+  if (full.length <= SLUG_MAX) return full
+  const cut = full.slice(0, SLUG_MAX + 1)
+  const lastBreak = cut.lastIndexOf('-')
+  return (lastBreak > 0 ? cut.slice(0, lastBreak) : full.slice(0, SLUG_MAX)).replace(/-$/, '')
 }
 
 // ── followup (Hugo) ──────────────────────────────────────────────────────────────
@@ -1317,4 +1325,4 @@ async function handleAlice(req, res) {
 }
 
 // Internals for scripts/test-agents-dry-run.js (no network side effect by themselves).
-module.exports._test = { draftFirstEmail, followupSystemPrompt }
+module.exports._test = { draftFirstEmail, followupSystemPrompt, generateSlug }

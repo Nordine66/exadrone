@@ -167,6 +167,9 @@
            same #0A0E14 hero background. -->
       <div class="exa-hero__video-wrap">
         <video class="exa-hero__video" id="exaHeroVideo" autoplay muted loop playsinline preload="metadata" poster="/assets/video/matrice-4e-poster.jpg" aria-hidden="true" tabindex="-1">
+          <!-- Phones get the same loop re-encoded at 1000 px (−61 % bytes); desktop unchanged. -->
+          <source src="/assets/video/matrice-4e-mobile.webm" type="video/webm" media="(max-width: 760px)">
+          <source src="/assets/video/matrice-4e-mobile.mp4" type="video/mp4" media="(max-width: 760px)">
           <source src="/assets/video/matrice-4e.webm" type="video/webm">
           <source src="/assets/video/matrice-4e-v2.mp4" type="video/mp4">
         </video>

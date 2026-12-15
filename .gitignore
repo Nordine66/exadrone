@@ -25,3 +25,7 @@ prospects_mairies_*.csv
 
 # Annuaire national des mairies (téléchargé par scripts/prepare_mairies_chloe.py)
 mairies_france_integrale.csv
+
+# Données Search Console et rapports internes (jamais dans Git ni sur le site)
+seo-data/
+rapports-internes/

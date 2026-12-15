@@ -7,3 +7,7 @@ prospection-toitures/
 mairies_france_integrale.csv
 prospects_mairies_*.csv
 scripts/
+
+# Données Search Console et rapports internes (jamais publiés)
+seo-data/
+rapports-internes/
