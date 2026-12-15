@@ -473,6 +473,21 @@
           </div>
 
           <div class="agents-grid" id="agents-grid"><div class="empty-state"><span class="spinner"></span></div></div>
+
+          <!-- ÉTAT DES AGENTS — /api/admin/dashboard?resource=agent-health (lecture seule) -->
+          <div style="margin-bottom:24px" id="health-panel">
+            <h2 style="font-family:var(--font);font-size:1.05rem;margin-bottom:6px;font-weight:700">🩺 État des agents</h2>
+            <div class="eyebrow" style="margin-bottom:14px" id="health-model">Modèle : —</div>
+            <div class="table-wrap">
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Agent</th><th>Modèle</th><th>Dernier succès</th><th>Dernière erreur</th><th>Tokens (entrée / sortie)</th><th>Durée</th></tr></thead>
+                  <tbody id="health-body"><tr class="loading-row"><td colspan="6"><span class="spinner"></span></td></tr></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="health-audit" style="margin-top:16px;font-size:.84rem;color:var(--muted)"></div>
+          </div>
         </div>
 
         <!-- DEVIS TAB — built by admin/devis-editor.js -->
@@ -989,7 +1004,33 @@ const AGENT_ICONS = {
 let agentsData = []
 let globalSettings = { paused_all: false, test_mode: true }
 
+// ── État des agents ─────────────────────────────────────────────────────────
+const HEALTH_LABELS = { victoria: 'Victoria', marco: 'Marco', chloe: 'Chloé', hugo: 'Hugo', alice: 'Alice', console: 'Console admin', devis: 'Devis IA', toitures: 'Toitures' }
+function loadAgentHealth() {
+  API('/api/admin/dashboard?resource=agent-health').then(data => {
+    const body = document.getElementById('health-body')
+    if (!body) return
+    if (data.error) { body.innerHTML = `<tr><td colspan="6">${esc(data.error)}</td></tr>`; return }
+    document.getElementById('health-model').textContent = `Modèle configuré : ${data.model}${data.modelFromEnv ? ' (variable CLAUDE_MODEL)' : ' (par défaut)'}`
+    const rows = Object.keys(HEALTH_LABELS).map(slug => ({ slug, ...(data.health || []).find(h => h.agent_slug === slug) }))
+    body.innerHTML = data.healthTableMissing
+      ? '<tr><td colspan="6">Migration 014 (agent_health) pas encore exécutée dans Supabase.</td></tr>'
+      : rows.map(h => {
+          const failing = h.last_error_at && (!h.last_success_at || h.last_error_at > h.last_success_at)
+          const badge = !h.last_success_at && !h.last_error_at ? '<span class="badge badge-cold">aucun appel</span>' : failing ? '<span class="badge badge-hot">en échec</span>' : '<span class="badge badge-new">OK</span>'
+          return `<tr><td><strong>${esc(HEALTH_LABELS[h.slug])}</strong> ${badge}</td><td>${esc(h.model || '—')}</td><td>${fmtDate(h.last_success_at)}</td><td>${h.last_error_at ? `${fmtDate(h.last_error_at)}<br><span style="color:var(--red);font-size:.78rem">${esc(h.last_error)}</span>` : '—'}</td><td>${h.last_input_tokens != null ? `${h.last_input_tokens} / ${h.last_output_tokens}` : '—'}</td><td>${h.last_duration_ms != null ? `${(h.last_duration_ms / 1000).toFixed(1)} s` : '—'}</td></tr>`
+        }).join('')
+    const a = data.audit || {}, q = data.queue || {}
+    const kv = (o) => Object.entries(o || {}).map(([k, v]) => `${esc(HEALTH_LABELS[k] || k)} : <strong>${esc(v)}</strong>`).join(' · ') || 'aucun'
+    const h1 = q.hugo?.relance1 || {}, h2 = q.hugo?.relance2 || {}
+    document.getElementById('health-audit').innerHTML = `
+      <div><strong>Depuis le ${fmtDate(data.since)}</strong> — emails en échec : ${kv(a.failedByAgent)} · emails envoyés : ${kv(a.sentByAgent)} · emails suspects (vides ou génériques) : <strong>${(a.suspiciousEmails || []).length}</strong> · articles publiés : <strong>${(a.articlesPublished || []).length}</strong> · demandes captées par Victoria : <strong>${a.chatbotLeads ?? 0}</strong></div>
+      <div style="margin-top:8px"><strong>File d'attente si on réactive</strong> — Chloé : ${q.chloe?.pending ?? '—'} prospects en attente, ${q.chloe?.dailyLimit ?? '—'}/jour max. Hugo : ${h1.due ?? '—'} relance(s) n°1 et ${h2.due ?? '—'} relance(s) n°2 dues (${(h1.unsubscribedSkipped || 0) + (h2.unsubscribedSkipped || 0)} désinscrit(s) écarté(s)), plafond ${q.hugo?.dailyLimit ?? '—'}/jour → environ ${q.hugo?.daysToClear ?? '—'} jour(s) pour tout écouler.${q.error ? ` <span style="color:var(--red)">${esc(q.error)}</span>` : ''}</div>`
+  })
+}
+
 function loadAgents() {
+  loadAgentHealth()
   API('/api/admin/agents').then(data => {
     if (data.error) return
     markFresh('agents')

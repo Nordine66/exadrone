@@ -1,5 +1,5 @@
 const crypto = require('crypto')
-const Anthropic = require('@anthropic-ai/sdk')
+const { callClaude, alertOnce, ClaudeCallError } = require('../../lib/claude')
 const { parse } = require('csv-parse/sync')
 const { getSupabase } = require('../../lib/supabase')
 const { getSettings, getAgent } = require('../../lib/settings')
@@ -162,7 +162,6 @@ module.exports = async (req, res) => {
 
 // ── blog-writer (Marco) ─────────────────────────────────────────────────────────
 async function handleBlogWriter(req, res) {
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const supabase = getSupabase()
 
   if (await isAgentBlocked(supabase, 'marco')) {
@@ -221,26 +220,28 @@ SLUG:[kebab-case-max-60-chars]
 META:[meta description 130-155 caractères incluant le mot-clé — jamais vide, cette ligne est obligatoire]
 TITLE:[titre H1 exact, 45-55 caractères]${instructionsPromptBlock(marcoAgent)}`
 
-    let articleRaw = ''
-    let attempts = 0
-
-    while (attempts < 2) {
-      try {
-        const response = await anthropic.messages.create({
-          model: 'claude-sonnet-4-5',
-          max_tokens: 2500,
-          messages: [{ role: 'user', content: prompt }]
-        })
-        articleRaw = response.content[0]?.text || ''
-        break
-      } catch (e) {
-        attempts++
-        if (attempts === 2) throw new Error(`Claude error: ${e.message}`)
-        await new Promise(r => setTimeout(r, 2500))
-      }
+    // Streamed (long output). max_tokens covers thinking (effort high) plus a
+    // ~1400-word HTML article; a truncated article raises instead of being
+    // published. Retries on 429/5xx are handled by the shared wrapper.
+    let articleRaw
+    try {
+      ;({ text: articleRaw } = await callClaude({
+        agent: 'marco',
+        supabase,
+        stream: true,
+        timeoutMs: 240000,
+        params: { max_tokens: 32000, messages: [{ role: 'user', content: prompt }] }
+      }))
+    } catch (e) {
+      await alertOnce(supabase, 'marco', e)
+      throw new Error(`Claude error: ${e.message}`)
     }
-
-    if (!articleRaw) throw new Error('Article vide retourné par Claude')
+    // An article without its SLUG/META/TITLE lines was cut or malformed: never publish it.
+    if (!/^TITLE:.+$/m.test(articleRaw) || !/<h1[\s>]/i.test(articleRaw)) {
+      const err = new ClaudeCallError('Article incomplet (titre ou H1 manquant) : non publié', { kind: 'empty', agent: 'marco' })
+      await alertOnce(supabase, 'marco', err)
+      throw err
+    }
 
     const slugMatch = articleRaw.match(/^SLUG:(.+)$/m)
     const metaMatch = articleRaw.match(/^META:(.+)$/m)
@@ -357,7 +358,14 @@ ${step === 1
 ${FOLLOWUP_RULES}`
 }
 
+// Relances per day when agents.config.daily_limit isn't set for Hugo.
+const HUGO_DEFAULT_DAILY_LIMIT = 60
+// Hugo writes one relance at a time: stop taking new ones before Vercel's
+// 300 s limit cuts the function (what's left goes out on the next run).
+const FOLLOWUP_TIME_BUDGET_MS = 230 * 1000
+
 async function handleFollowup(req, res) {
+  const deadline = Date.now() + FOLLOWUP_TIME_BUDGET_MS
   const supabase = getSupabase()
   const [settings, agent] = await Promise.all([getSettings(supabase), getAgent(supabase, 'hugo')])
 
@@ -367,7 +375,15 @@ async function handleFollowup(req, res) {
 
   const delayDays = agent?.config?.followup_delay_days ?? 4
   const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000)
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  // Daily cap on relances (none before): after an outage every overdue relance
+  // would otherwise leave in one morning. agents.config.daily_limit for Hugo
+  // overrides it; the dashboard preview shows what is waiting.
+  const dailyLimit = agent?.config?.daily_limit ?? HUGO_DEFAULT_DAILY_LIMIT
+  const { count: sentTodayHugo } = await supabase
+    .from('outreach_emails').select('id', { count: 'exact', head: true })
+    .eq('agent_slug', 'hugo').eq('status', 'sent').gte('sent_at', startOfTodayIso())
+  let remainingToday = Math.max(0, dailyLimit - (sentTodayHugo || 0))
+  let claudeDown = null
 
   const results = { followup1: 0, followup2: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0 }
   const recipients = []
@@ -378,6 +394,7 @@ async function handleFollowup(req, res) {
   ]
 
   for (const { fromStatus, toStatus, step } of steps) {
+    if (claudeDown || remainingToday <= 0) break
     const { data: prospects, error } = await supabase
       .from('prospects')
       .select('*, outreach_emails(sequence_step, sent_at, subject, email_message_id, status)')
@@ -389,6 +406,8 @@ async function handleFollowup(req, res) {
     const seenThisRun = new Set()
 
     for (const prospect of prospects || []) {
+      if (claudeDown || remainingToday <= 0) break
+      if (Date.now() > deadline) { results.stoppedOnTimeBudget = true; break }
       const sends = (prospect.outreach_emails || []).filter(s => s.status === 'sent').sort((a, b) => a.sequence_step - b.sequence_step)
       if (!sends.length) continue
       const lastSend = sends[sends.length - 1]
@@ -418,16 +437,23 @@ async function handleFollowup(req, res) {
 
       let sent = false
       try {
-        const draft = await anthropic.messages.create({
-          model: 'claude-sonnet-4-5',
-          max_tokens: 350,
-          system: followupSystemPrompt(step, prospect) + instructionsPromptBlock(agent),
-          messages: [{
-            role: 'user',
-            content: `Prospect : ${prospect.company_name} (${prospect.contact_name || 'contact inconnu'}, secteur : ${prospect.industry || 'inconnu'}). Objet du premier email : "${sends[0].subject || ''}".`
-          }]
+        // No placeholder text any more: an empty, refused or cut reply raises
+        // and the relance is not sent (the prospect stays in the queue).
+        const { text: draftText } = await callClaude({
+          agent: 'hugo',
+          supabase,
+          timeoutMs: 60000,
+          params: {
+            max_tokens: 4000, // thinking (effort medium) + a 40-word relance
+            system: followupSystemPrompt(step, prospect) + instructionsPromptBlock(agent),
+            messages: [{
+              role: 'user',
+              content: `Prospect : ${prospect.company_name} (${prospect.contact_name || 'contact inconnu'}, secteur : ${prospect.industry || 'inconnu'}). Objet du premier email : "${sends[0].subject || ''}".`
+            }]
+          }
         })
-        const bodyHtml = (draft.content[0]?.text || '').trim() || `<p>Bonjour, nous revenons vers vous suite à notre précédent message. Est-ce un sujet pour vous ?</p>`
+        const bodyHtml = draftText.trim()
+        if (!/<p[\s>]/i.test(bodyHtml)) throw new ClaudeCallError('Relance mal formée (pas de paragraphe HTML)', { kind: 'empty', agent: 'hugo' })
         const fullHtml = anonymize(bodyHtml) + chloeSignatureHtml() + outreachFooterHtml(prospect.email)
         const subject = `Re: ${sends[0].subject || 'Exadrone Enterprise'}`
 
@@ -460,9 +486,12 @@ async function handleFollowup(req, res) {
           status: 'sent'
         })
         results[`followup${step}`]++
+        remainingToday--
         recipients.push(`${prospect.company_name} <${email}> (relance ${step})`)
       } catch (e) {
         console.error(`Hugo followup error for ${email}:`, e)
+        // Claude itself failing: stop the whole run (nothing else is sent today).
+        if (e instanceof ClaudeCallError && !sent) claudeDown = e
         // Only hand the prospect back if nothing went out — a sent relance
         // whose log insert failed must stay claimed, or it would go out twice.
         if (!sent) await supabase.from('prospects').update({ status: fromStatus }).eq('id', prospect.id).eq('status', toStatus)
@@ -474,6 +503,11 @@ async function handleFollowup(req, res) {
     }
   }
 
+  if (claudeDown) {
+    results.stoppedOnAiError = claudeDown.message
+    await alertOnce(supabase, 'hugo', claudeDown)
+  }
+  if (remainingToday <= 0) results.dailyLimitReached = dailyLimit
   const total = results.followup1 + results.followup2
   if (total || results.failed || results.skippedDuplicate) {
     await logActivity(supabase, {
@@ -825,8 +859,7 @@ async function roofDraft(supabase, body) {
   const prospect = roofProspect(roof, input)
   const photoUrl = await roofPhotoLink(roof)
   const solarFigures = input.offer === 'solaire' ? solarGainFigures(roof) : null
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-  const { subject, bodyHtml } = await draftFirstEmail(anthropic, agent, prospect, { photoUrl, solarFigures })
+  const { subject, bodyHtml } = await draftFirstEmail(supabase, agent, prospect, { photoUrl, solarFigures })
   await supabase.from('roof_leads').update({ contact_email: input.email, contact_company: input.company, contact_name: input.contact_name || null, updated_at: new Date().toISOString() }).eq('id', roof.id)
   return { roof_id: roof.id, subject, html: bodyHtml, photo: !!photoUrl, signature: chloeSignatureHtml() + outreachFooterHtml(input.email) }
 }
@@ -1047,10 +1080,9 @@ function pacedAllowance(dailyLimit, sentToday, now = new Date()) {
 // Chloé's first email (subject + HTML body with the aerial photo, without
 // signature and footer). Shared by the daily batch and the « Email de
 // prospection » of the Toitures tab, so both use exactly the same pitches.
-async function draftFirstEmail(anthropic, agent, prospect, { photoUrl = null, solarFigures = null } = {}) {
-  const draft = await anthropic.messages.create({
-    model: 'claude-sonnet-4-5',
-    max_tokens: 500,
+async function draftFirstEmail(supabase, agent, prospect, { photoUrl = null, solarFigures = null } = {}) {
+  const { text: raw } = await callClaude({ agent: 'chloe', supabase, timeoutMs: 60000, params: {
+    max_tokens: 4000, // thinking (effort medium) + subject + a 60-word email
     system: (isSubcontractProspect(prospect) ? CHLOE_EMAIL_SYSTEM_PROMPT_SUBCONTRACT
       : isRoofProspect(prospect) ? CHLOE_EMAIL_SYSTEM_PROMPT_ROOF
       : isSolarProspect(prospect) ? CHLOE_EMAIL_SYSTEM_PROMPT_SOLAR
@@ -1062,15 +1094,17 @@ async function draftFirstEmail(anthropic, agent, prospect, { photoUrl = null, so
       role: 'user',
       content: `Prospect :\n- Entreprise : ${prospect.company_name}\n- Contact : ${prospect.contact_name || 'inconnu'}\n- Secteur : ${prospect.industry || 'inconnu'}\n- Site web : ${prospect.website || 'inconnu'}${prospect.context ? `\n- Contexte : ${prospect.context}` : ''}${prospect.chloe_note ? `\n- Consigne de Nordine (prioritaire, à respecter) : ${prospect.chloe_note}` : ''}${isMapProspect(prospect) || isRoofProspect(prospect) ? `\n- Photo aérienne : ${photoUrl ? 'oui' : 'non'}` : ''}${solarFigures ? `\n- Chiffres : ${solarFigures}` : ''}`
     }]
-  })
-  const raw = draft.content[0]?.text || ''
+  } })
   const subjectMatch = raw.match(/^SUBJECT:(.+)$/m)
   let subject = (subjectMatch?.[1] || `Exadrone Enterprise — ${prospect.company_name}`).trim()
   // Mairie emails land at the front desk: the subject says at once who
   // it is for, so it gets forwarded (Hugo's relances keep it via "Re:").
   subject = cleanSubject(subject, prospect)
   if (usesMairiePitch(prospect) && !/services techniques/i.test(subject)) subject = `À l'attention des services techniques — ${subject}`
-  const draftHtml = raw.split('---').slice(1).join('---').trim() || `<p>Bonjour ${prospect.contact_name || ''},</p>`
+  // No placeholder body any more: a reply without the expected
+  // SUBJECT / --- / HTML shape is never sent.
+  const draftHtml = raw.split('---').slice(1).join('---').trim()
+  if (!subjectMatch || !/<p[\s>]/i.test(draftHtml)) throw new ClaudeCallError('Email mal formé (objet ou corps manquant)', { kind: 'empty', agent: 'chloe' })
   const bodyHtml = anonymize(photoUrl ? insertRoofPhoto(draftHtml, photoUrl) : draftHtml)
   return { subject, bodyHtml }
 }
@@ -1127,7 +1161,7 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
     roofContactMap(supabase)
   ])
 
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  let claudeDown = null
   const results = { sent: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0, notStarted: 0 }
   const recipients = []
   // No copy to Nordine's inbox: every email Chloé sends is readable in the
@@ -1176,7 +1210,7 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
       }
       const photoUrl = isMapProspect(prospect) ? await roofPhotoUrl(supabase, prospect) : null
       const solarFigures = !isSubcontractProspect(prospect) && isSolarProspect(prospect) && isMapProspect(prospect) ? solarGainFigures(await solarRoof(supabase, prospect)) : null
-      const { subject, bodyHtml } = await draftFirstEmail(anthropic, agent, prospect, { photoUrl, solarFigures })
+      const { subject, bodyHtml } = await draftFirstEmail(supabase, agent, prospect, { photoUrl, solarFigures })
       const fullHtml = bodyHtml + chloeSignatureHtml() + outreachFooterHtml(prospect.email)
       const emailMessageId = `<${crypto.randomUUID()}@exadrone-enterprise.com>`
 
@@ -1206,6 +1240,8 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
       recipients.push(`${prospect.company_name} <${email}>`)
     } catch (e) {
       console.error(`Chloé send error for ${email}:`, e)
+      // Claude itself failing: the other workers stop taking prospects.
+      if (e instanceof ClaudeCallError && !sent && e.kind !== 'empty') claudeDown = e
       // Hand the prospect back to the queue only if nothing went out.
       if (!sent) {
         const back = (fields) => supabase.from('prospects').update(fields).eq('id', prospect.id).eq('status', 'contacted')
@@ -1226,10 +1262,14 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
   // Prospects are taken in queue order by a few workers sharing one cursor.
   let next = 0
   const worker = async () => {
-    while (next < prospects.length && Date.now() < deadline) await sendOne(prospects[next++])
+    while (next < prospects.length && Date.now() < deadline && !claudeDown) await sendOne(prospects[next++])
   }
   await Promise.all(Array.from({ length: DRAFT_CONCURRENCY }, worker))
   results.notStarted = prospects.length - next
+  if (claudeDown) {
+    results.stoppedOnAiError = claudeDown.message
+    await alertOnce(supabase, 'chloe', claudeDown)
+  }
 
   await logActivity(supabase, {
     agent: 'chloe', kind: 'outreach_batch',
@@ -1239,3 +1279,6 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
 
   return results
 }
+
+// Internals for scripts/test-agents-dry-run.js (no network side effect by themselves).
+module.exports._test = { draftFirstEmail, followupSystemPrompt }

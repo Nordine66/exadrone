@@ -1,4 +1,4 @@
-const Anthropic = require('@anthropic-ai/sdk')
+const { callClaude, MODEL: CLAUDE_MODEL } = require('../../lib/claude')
 const { getSupabase } = require('../../lib/supabase')
 const { isAdminAuthenticated } = require('../../lib/admin-auth')
 const { logActivity } = require('../../lib/activity')
@@ -32,6 +32,7 @@ module.exports = async (req, res) => {
     case 'quotes': return handleQuotes(req, res, supabase)
     case 'roofs': return handleRoofs(req, res, supabase)
     case 'roof-photo': return handleRoofPhoto(req, res, supabase)
+    case 'agent-health': return handleAgentHealth(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -654,14 +655,14 @@ Renvoie le JSON complet mis à jour, sans rien changer d'autre que ce qui est de
 ${brief}`
 
   try {
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 12000,
-      system,
-      messages: [{ role: 'user', content: userContent }]
+    // Streamed: a full quote JSON plus thinking can take a while to write.
+    const { text: raw } = await callClaude({
+      agent: 'devis',
+      supabase,
+      stream: true,
+      timeoutMs: 240000,
+      params: { max_tokens: 32000, system, messages: [{ role: 'user', content: userContent }] }
     })
-    const raw = response.content.filter(b => b.type === 'text').map(b => b.text).join('')
     const jsonText = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)
     let model
     try { model = JSON.parse(jsonText) } catch (e) {
@@ -962,4 +963,108 @@ async function roofToProspect(supabase, id, offer = 'toiture') {
     ? `Nordine (dashboard) : panneaux solaires de ${company} (~${roof.solar_area_m2 || '?'} m², encrassement ${roof.solar_score}/10) transmis à Chloé pour un premier email à ${email}`
     : `Nordine (dashboard) : toiture de ${company} (${roof.area_m2} m², saleté ${roof.score}/10) transmise à Chloé pour un premier email à ${email}` })
   return { roof: updated || roof }
+}
+
+// ── agent-health (« État des agents » panel) ───────────────────────────────────
+// Read only. Last success / last error / model per agent (agent_health,
+// migration 014), the outage audit since the retirement of claude-sonnet-4-5
+// (2026-11-30) and what Chloé and Hugo would send once re-enabled.
+const OUTAGE_START = '2026-11-30T00:00:00Z'
+const HUGO_PLACEHOLDER = 'nous revenons vers vous suite à notre précédent message'
+
+// build(columns) returns a fresh filtered query; paged by 1000 (PostgREST cap).
+async function pagedRows(build, columns) {
+  const rows = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build(columns).range(from, from + 999)
+    if (error) throw new Error(error.message)
+    rows.push(...(data || []))
+    if (!data || data.length < 1000) break
+  }
+  return rows
+}
+
+async function handleAgentHealth(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  const since = String(req.query.since || OUTAGE_START)
+  const safe = (p) => p.then(r => r, e => ({ error: e }))
+
+  const [health, agents, settings, failedRows, sentRows, articles, chatLeads, activity] = await Promise.all([
+    safe(supabase.from('agent_health').select('*')),
+    safe(supabase.from('agents').select('slug, status, config')),
+    safe(supabase.from('settings').select('*').eq('id', true).single()),
+    safe(pagedRows((c) => supabase.from('outreach_emails').select(c).eq('status', 'failed').gte('sent_at', since), 'agent_slug, sequence_step, sent_at')),
+    safe(pagedRows((c) => supabase.from('outreach_emails').select(c).eq('status', 'sent').gte('sent_at', since), 'id, agent_slug, sequence_step, sent_at, subject, body_html, recipient_email')),
+    safe(supabase.from('blog_articles').select('slug, title, published_at, content_html').gte('published_at', since)),
+    safe(supabase.from('leads').select('id, created_at, source').eq('source', 'chatbot').gte('created_at', since)),
+    safe(supabase.from('agent_activity').select('agent_slug, kind, summary, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(60))
+  ])
+
+  // Emails sent since the outage that look empty, cut or generic.
+  const sent = Array.isArray(sentRows) ? sentRows : []
+  const suspicious = sent.filter(r => {
+    const body = String(r.body_html || '')
+    const text = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    return body.toLowerCase().includes(HUGO_PLACEHOLDER) || /^<p>Bonjour[^<]{0,60},?<\/p>/i.test(body.trim()) || text.length < 80
+  }).map(r => ({ id: r.id, agent: r.agent_slug, step: r.sequence_step, sent_at: r.sent_at, to: r.recipient_email, subject: r.subject }))
+  const byAgent = (rows) => rows.reduce((acc, r) => { acc[r.agent_slug || '?'] = (acc[r.agent_slug || '?'] || 0) + 1; return acc }, {})
+
+  // Queue preview: what Chloé and Hugo would send if re-enabled now.
+  const agentRows = agents.data || []
+  const chloe = agentRows.find(a => a.slug === 'chloe') || {}
+  const hugo = agentRows.find(a => a.slug === 'hugo') || {}
+  const delayDays = hugo.config?.followup_delay_days ?? 4
+  const cutoff = Date.now() - delayDays * 86400000
+  const queue = { chloe: {}, hugo: {} }
+  try {
+    const [{ count: pending }, unsub] = await Promise.all([
+      supabase.from('prospects').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      pagedRows((c) => supabase.from('unsubscribes').select(c), 'email')
+    ])
+    const unsubSet = new Set(unsub.map(u => String(u.email || '').toLowerCase()))
+    queue.chloe = { pending, dailyLimit: chloe.config?.daily_limit ?? 50, note: 'Chloé suit déjà sa limite quotidienne : la file en attente ne part jamais d\'un coup.' }
+    for (const [status, step] of [['contacted', 1], ['followup1_sent', 2]]) {
+      const rows = await pagedRows((c) => supabase.from('prospects').select(c).eq('status', status), 'id, email, company_name, outreach_emails(sent_at, status)')
+      let due = 0, unsubscribed = 0, oldest = null
+      const sample = []
+      for (const p of rows) {
+        const sends = (p.outreach_emails || []).filter(e => e.status === 'sent').map(e => Date.parse(e.sent_at)).filter(Boolean)
+        if (!sends.length) continue
+        const last = Math.max(...sends)
+        if (last > cutoff) continue
+        if (unsubSet.has(String(p.email || '').toLowerCase())) { unsubscribed++; continue }
+        due++
+        if (!oldest || last < oldest) oldest = last
+        if (sample.length < 25) sample.push({ company: p.company_name, email: p.email, lastSent: new Date(last).toISOString() })
+      }
+      queue.hugo[`relance${step}`] = { due, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
+    }
+    const hugoLimit = hugo.config?.daily_limit ?? 60
+    const totalDue = (queue.hugo.relance1?.due || 0) + (queue.hugo.relance2?.due || 0)
+    queue.hugo.dailyLimit = hugoLimit
+    queue.hugo.totalDue = totalDue
+    queue.hugo.daysToClear = Math.ceil(totalDue / Math.max(1, hugoLimit))
+  } catch (e) {
+    queue.error = e.message
+  }
+
+  return res.status(200).json({
+    model: CLAUDE_MODEL,
+    modelFromEnv: !!process.env.CLAUDE_MODEL,
+    since,
+    health: health.data || [],
+    healthTableMissing: !!health.error,
+    settings: settings.data || null,
+    agents: agentRows.map(a => ({ slug: a.slug, status: a.status, daily_limit: a.config?.daily_limit ?? null })),
+    audit: {
+      failedByAgent: Array.isArray(failedRows) ? byAgent(failedRows) : { error: failedRows.error?.message },
+      sentByAgent: byAgent(sent),
+      suspiciousEmails: suspicious,
+      articlesPublished: (articles.data || []).map(a => ({ slug: a.slug, title: a.title, published_at: a.published_at, words: String(a.content_html || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length })),
+      chatbotLeads: (chatLeads.data || []).length,
+      activity: activity.data || []
+    },
+    queue
+  })
 }

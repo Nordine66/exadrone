@@ -1,4 +1,4 @@
-const Anthropic = require('@anthropic-ai/sdk')
+const { callClaude } = require('../../lib/claude')
 const { getSupabase } = require('../../lib/supabase')
 const { getAgent } = require('../../lib/settings')
 const { buildConsoleSystemPrompt } = require('../../lib/agent-personas')
@@ -57,7 +57,6 @@ module.exports = async (req, res) => {
   const systemPrompt = await buildConsoleSystemPrompt(agentSlug, supabase, agent)
   await supabase.from('agent_conversations').insert({ agent_slug: agentSlug, role: 'user', content: message })
 
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   let messages = alternate([...(historyResult.data || []).reverse(), { role: 'user', content: message }])
 
   res.setHeader('Content-Type', 'text/event-stream')
@@ -72,15 +71,14 @@ module.exports = async (req, res) => {
 
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const response = await anthropic.messages.create({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 1500,
-        system: systemPrompt,
-        tools,
-        messages
+      const { message: response, text } = await callClaude({
+        agent: 'console',
+        supabase,
+        allowToolUse: true,
+        timeoutMs: 90000,
+        // Thinking + tool calls + the answer share max_tokens on Sonnet 5.5.
+        params: { max_tokens: 8000, system: systemPrompt, tools, messages }
       })
-
-      const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('')
       const toolUses = response.content.filter(b => b.type === 'tool_use')
 
       if (response.stop_reason !== 'tool_use' || !toolUses.length) {
@@ -119,7 +117,7 @@ module.exports = async (req, res) => {
     res.end()
   } catch (error) {
     console.error('Console chat error:', error)
-    send({ error: 'Une erreur est survenue.' })
+    send({ error: `Une erreur est survenue : ${error.message}` })
     res.write('data: [DONE]\n\n')
     res.end()
   }

@@ -1,10 +1,63 @@
-const Anthropic = require('@anthropic-ai/sdk')
 const { createClient } = require('@supabase/supabase-js')
 const { Resend } = require('resend')
 const { isAgentBlocked, getAgent } = require('../../lib/settings')
 const { instructionsPromptBlock } = require('../../lib/agent-memory')
 const { logActivity } = require('../../lib/activity')
 const pricing = require('../../lib/pricing')
+const { callClaude } = require('../../lib/claude')
+
+// Shown when the AI can't answer: the visitor always gets a human way out.
+const FALLBACK_REPLY = "Je rencontre un petit souci technique et ne peux pas vous répondre tout de suite. Appelez-nous au 06 71 31 27 06 ou laissez votre email ou votre téléphone ici : nous vous recontactons très vite."
+const FALLBACK_REPLY_SAVED = "Je rencontre un petit souci technique, mais votre demande et vos coordonnées sont bien enregistrées : nous vous recontactons très vite. Pour aller plus vite, appelez-nous au 06 71 31 27 06."
+
+// The browser sends the whole conversation: keep only user/assistant text
+// turns (never a "system" turn, which would carry operator authority), merge
+// consecutive turns of one role, start on the visitor's first message and end
+// on their latest one (Sonnet 5.5 refuses an assistant prefill).
+const MAX_TURNS = 30
+const MAX_CHARS = 4000
+function sanitizeMessages(raw) {
+  const out = []
+  for (const m of raw.slice(-MAX_TURNS)) {
+    if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string') continue
+    const content = m.content.slice(0, MAX_CHARS).trim()
+    if (!content) continue
+    const last = out[out.length - 1]
+    if (last && last.role === m.role) last.content += `\n\n${content}`
+    else out.push({ role: m.role, content })
+  }
+  while (out.length && out[0].role !== 'user') out.shift()
+  while (out.length && out[out.length - 1].role !== 'user') out.pop()
+  return out
+}
+
+const EMAIL_IN_TEXT = /[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}/i
+const PHONE_IN_TEXT = /(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}/
+
+// Victoria failed: if the visitor already typed an email or a phone number,
+// the request is saved as a lead so nobody is left unanswered.
+async function saveContactOnFailure(supabase, messages, conversationId) {
+  const userText = messages.filter(m => m.role === 'user').map(m => m.content).join('\n')
+  const email = (userText.match(EMAIL_IN_TEXT) || [])[0] || null
+  const phone = (userText.match(PHONE_IN_TEXT) || [])[0] || null
+  if (!email && !phone) return false
+  try {
+    const { data, error } = await supabase.from('leads').insert({
+      email, phone, source: 'chatbot', score: 'warm', status: 'new',
+      message: `[Victoria indisponible — demande conservée automatiquement]\n${userText}`.slice(0, 5000)
+    }).select('id').single()
+    if (error) throw new Error(error.message)
+    const upsert = { lead_id: data.id, messages }
+    if (conversationId) upsert.id = conversationId
+    await supabase.from('conversations').upsert(upsert)
+    await logActivity(supabase, { agent: 'victoria', kind: 'lead_captured', summary: `Victoria en panne : demande du visiteur conservée (${email || phone}) — à rappeler`, meta: { leadId: data.id } })
+    await sendHotLeadAlert({ email, phone, project_type: 'à préciser (Victoria indisponible)' }, messages, 'warm')
+    return true
+  } catch (e) {
+    console.error('Victoria fallback lead save error:', e.message)
+    return false
+  }
+}
 
 // In-memory rate limit (resets on cold start — sufficient for 10 msg/min protection)
 const rateLimitMap = new Map()
@@ -87,12 +140,13 @@ module.exports = async (req, res) => {
     return res.status(429).json({ error: 'Trop de messages. Veuillez patienter une minute.' })
   }
 
-  const { messages, conversationId } = req.body || {}
-  if (!Array.isArray(messages) || messages.length === 0) {
+  const { messages: rawMessages, conversationId } = req.body || {}
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
     return res.status(400).json({ error: 'Messages requis' })
   }
+  const messages = sanitizeMessages(rawMessages)
+  if (!messages.length) return res.status(400).json({ error: 'Messages requis' })
 
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
   if (await isAgentBlocked(supabase, 'victoria')) {
@@ -115,31 +169,42 @@ module.exports = async (req, res) => {
   let streamedLength = 0
   let leadDataSent = false
 
+  // Streams only the text before the LEAD_DATA marker to the visitor.
+  const onText = (chunk) => {
+    fullText += chunk
+    if (!fullText.includes('LEAD_DATA:')) {
+      res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`)
+      streamedLength = fullText.length
+    } else if (!leadDataSent) {
+      leadDataSent = true
+      const visiblePart = fullText.split('LEAD_DATA:')[0]
+      const remaining = visiblePart.slice(streamedLength)
+      if (remaining) res.write(`data: ${JSON.stringify({ text: remaining })}\n\n`)
+    }
+  }
+
   try {
-    const stream = anthropic.messages.stream({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 400,
-      system: SYSTEM_PROMPT + instructionsPromptBlock(victoriaAgent),
-      messages: messages.map(m => ({ role: m.role, content: m.content }))
-    })
-
-    for await (const event of stream) {
-      if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
-        const chunk = event.delta.text
-        fullText += chunk
-
-        // Stream only text before LEAD_DATA marker
-        if (!fullText.includes('LEAD_DATA:')) {
-          res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`)
-          streamedLength = fullText.length
-        } else if (!leadDataSent) {
-          leadDataSent = true
-          // Stream any visible text not yet sent before the marker
-          const visiblePart = fullText.split('LEAD_DATA:')[0]
-          const remaining = visiblePart.slice(streamedLength)
-          if (remaining) res.write(`data: ${JSON.stringify({ text: remaining })}\n\n`)
+    try {
+      await callClaude({
+        agent: 'victoria',
+        supabase,
+        stream: true,
+        onText,
+        timeoutMs: 45000,
+        params: {
+          // Room for adaptive thinking (counts in max_tokens) + a 90-word reply + LEAD_DATA.
+          max_tokens: 3000,
+          system: SYSTEM_PROMPT + instructionsPromptBlock(victoriaAgent),
+          messages
         }
-      }
+      })
+    } catch (e) {
+      // AI down, refused or cut off: polite French message with the phone
+      // number, and the visitor's contact details are kept when given.
+      const saved = await saveContactOnFailure(supabase, messages, conversationId)
+      res.write(`data: ${JSON.stringify({ error: saved ? FALLBACK_REPLY_SAVED : FALLBACK_REPLY })}\n\n`)
+      res.write('data: [DONE]\n\n')
+      return res.end()
     }
 
     // Post-stream: process LEAD_DATA if present
@@ -210,7 +275,7 @@ module.exports = async (req, res) => {
     res.end()
   } catch (error) {
     console.error('Chat stream error:', error)
-    res.write(`data: ${JSON.stringify({ error: 'Une erreur est survenue, veuillez réessayer.' })}\n\n`)
+    res.write(`data: ${JSON.stringify({ error: FALLBACK_REPLY })}\n\n`)
     res.write('data: [DONE]\n\n')
     res.end()
   }
