@@ -210,7 +210,7 @@ Contraintes SEO :
 - Mentionner au moins 2 services Exadrone et placer, DANS LE CORPS du texte, 2 liens internes vers les pages de service qui correspondent le mieux au sujet, choisies dans cette liste :
 ${SERVICE_PAGES_PROMPT}
   IMPORTANT : l'ancre de chaque lien nomme la prestation (ex. « nettoyage de toiture et démoussage », « prix du nettoyage de façade ») dans une phrase naturelle — jamais « en savoir plus », « cliquez ici » ni le nom de la page répété à l'identique d'un article à l'autre.
-- Chiffres concrets : ${BLOG_PRICE_TEXT}, devis adapté à toute taille de projet, réduction 30–50% vs échafaudage
+- Chiffres concrets : ${BLOG_PRICE_TEXT}, devis adapté à toute taille de projet, sans échafaudage à monter, avec moins de matériel d'accès et moins de temps passé sur place (ne cite JAMAIS de pourcentage d'économie ni de comparaison chiffrée avec l'échafaudage ou la nacelle : aucune source)
 
 ${/drone/i.test(topic.target_keyword) ? '' : `Mot-clé intermédiaire (la personne ne cherche pas encore un drone) :
 - N'écris pas « drone » dans le H1, le TITLE ni le SLUG
