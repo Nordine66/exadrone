@@ -3,6 +3,7 @@ const path = require('path')
 const { createClient } = require('@supabase/supabase-js')
 const { pickServicePages } = require('../../lib/service-pages')
 const pricing = require('../../lib/pricing')
+const { neutralizeSavingsClaim } = require('../../lib/claims')
 
 // Consolidates article + listing into one function to stay under Vercel
 // Hobby's 12-serverless-function limit. Original URLs (/api/blog/listing,
@@ -97,7 +98,7 @@ function blogCardHtml(article) {
         <div class="blog-card-body">
           <span class="blog-card-meta">${esc(category)} · ${esc(date)}</span>
           <h2>${esc(article.title)}</h2>
-          <p>${esc(pricing.stripVatWording(article.meta_description))}</p>
+          <p>${esc(neutralizeSavingsClaim(pricing.stripVatWording(article.meta_description)))}</p>
           <span class="blog-card-link">Lire l'article →</span>
         </div>
       </a>`
@@ -133,7 +134,8 @@ async function handleArticle(req, res) {
 
   // Franchise en base de TVA (lib/pricing.js VAT_MODE): no « HT » / « TVA en
   // sus » in articles written before the switch. Amounts are unchanged.
-  for (const k of ['title', 'meta_description', 'content_html']) article[k] = pricing.stripVatWording(article[k])
+  // Unsourced « 30 à 50 % » savings claim neutralised too (lib/claims.js).
+  for (const k of ['title', 'meta_description', 'content_html']) article[k] = neutralizeSavingsClaim(pricing.stripVatWording(article[k]))
 
   const publishedDate = new Date(article.published_at).toLocaleDateString('fr-FR', {
     year: 'numeric', month: 'long', day: 'numeric'
@@ -193,7 +195,7 @@ async function handleArticle(req, res) {
         <ul>
           <li><a href="/nettoyage-toiture">Prix du nettoyage de toiture et du démoussage</a></li>
           <li><a href="/nettoyage-facade">Prix du nettoyage de façade</a></li>
-          <li><a href="/blog/">Tous nos articles sur le nettoyage par drone</a></li>
+          <li><a href="/blog">Tous nos articles sur le nettoyage par drone</a></li>
         </ul>
       </div>`
   const chrome = siteChrome()
@@ -240,7 +242,7 @@ async function handleArticle(req, res) {
 ${chrome.header}<main>
   <section class="article-main">
     <div class="article-inner">
-      <p class="article-breadcrumb"><a href="/">Accueil</a> / <a href="/blog/">Blog</a> / ${safeTitle}</p>
+      <p class="article-breadcrumb"><a href="/">Accueil</a> / <a href="/blog">Blog</a> / ${safeTitle}</p>
       ${h1Html}
       <p class="article-meta">Publié le ${publishedDate} · Exadrone Enterprise</p>
 
@@ -300,5 +302,5 @@ function buildFaqJsonLd(contentHtml) {
 }
 
 function notFoundPage() {
-  return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Article introuvable | Exadrone Enterprise</title><link rel="stylesheet" href="/styles.css"></head><body><div style="padding:200px 2rem;text-align:center"><h1 style="font-size:2rem;margin-bottom:1rem">Article introuvable</h1><p style="opacity:.6;margin-bottom:2rem">Cet article n'existe pas ou a été déplacé.</p><a href="/blog/" class="btn btn-primary">Retour au blog</a></div></body></html>`
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Article introuvable | Exadrone Enterprise</title><link rel="stylesheet" href="/styles.css"></head><body><div style="padding:200px 2rem;text-align:center"><h1 style="font-size:2rem;margin-bottom:1rem">Article introuvable</h1><p style="opacity:.6;margin-bottom:2rem">Cet article n'existe pas ou a été déplacé.</p><a href="/blog" class="btn btn-primary">Retour au blog</a></div></body></html>`
 }
