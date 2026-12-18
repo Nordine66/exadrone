@@ -15,7 +15,7 @@ const STATIC_URLS = [
   { loc: '/nettoyage-facade', lastmod: '2026-10-02', changefreq: 'monthly', priority: '0.9' },
   { loc: '/tarifs', lastmod: '2026-10-06', changefreq: 'monthly', priority: '0.9' },
   { loc: '/faq', lastmod: '2026-10-06', changefreq: 'monthly', priority: '0.8' },
-  { loc: '/blog/', lastmod: TODAY, changefreq: 'weekly', priority: '0.9' },
+  { loc: '/blog', lastmod: TODAY, changefreq: 'weekly', priority: '0.9' },
   // Static blog articles (keep .html URLs for SEO continuity)
   { loc: '/blog/nettoyage-toiture-par-drone-avantages.html', lastmod: '2026-07-01', changefreq: 'yearly', priority: '0.7' },
   { loc: '/blog/nettoyage-facade-par-drone-avantages-cout.html', lastmod: '2026-07-03', changefreq: 'yearly', priority: '0.7' },
