@@ -125,7 +125,12 @@ const BLOG_PRICE_TEXT = (() => {
   const cheapest = pricing.getCheapestService()
   const fmt = (n) => n.toFixed(2).replace('.', ',')
   const grid = pricing.config.services.map(s => `${s.label.toLowerCase()} ${s.tiers ? pricing.describeTiers(s) : fmt(s.priceHT) + ' €'}`).join(' ; ')
-  return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — HT/m², TVA 20% en sus, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € HT ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} € HT/m² »)`
+  // VAT wording follows lib/pricing.js VAT_MODE: in 'franchise' mode Marco never
+  // writes « HT », « TTC » or « TVA ».
+  if (pricing.vatApplies()) {
+    return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — HT/m², TVA 20% en sus, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € HT ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} € HT/m² »)`
+  }
+  return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — €/m², prix nets sans TVA, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} €/m² » ; ne jamais écrire « HT », « TTC » ni parler de TVA)`
 })()
 
 // Consolidates blog-writer/followup/outreach into one function to stay under
@@ -334,7 +339,7 @@ const FOLLOWUP_RULES = `Règles :
 - 2 à 3 phrases au total, « Bonjour, » compris, 40 mots maximum ; ton léger, jamais insistant ni culpabilisant
 - Ne répète pas le premier email : un seul angle neuf ou un simple rappel du but, puis UNE question courte et peu engageante en dernière phrase (ex. « Est-ce un sujet pour vous ? », ou « Dois-je clore le dossier ? »)
 - Tu parles au nom de l'entreprise (« nous »). Ne cite JAMAIS le prénom ni le nom du dirigeant (« Nordine » en particulier) et ne signe pas : la signature est ajoutée automatiquement
-- Aucun prix, aucun chiffre ni référence inventés
+- Aucun prix, aucun chiffre ni référence inventés${pricing.vatApplies() ? '' : '\n- Ne parle jamais de TVA, de « HT » ni de « TTC »'}
 - Vouvoiement, français irréprochable
 - Sortie : uniquement le corps de l'email en HTML simple (balises <p>), sans objet, sans signature, sans pied de page ni lien de désinscription`
 
@@ -554,7 +559,7 @@ const COLD_EMAIL_RULES = `Format imposé, valable pour tout l'email :
 - Dans l'ordre : le problème du prospect (une phrase), ce que nous résolvons (une phrase), le but du message (une phrase), puis UNE question courte et peu engageante en dernière phrase (ex. « Souhaitez-vous recevoir une estimation gratuite ? », « Est-ce un sujet pour vous cette année ? »)
 - Ton objectif, direct, professionnel : zéro bla-bla commercial, zéro jargon technique, zéro superlatif, zéro compliment, jamais « n'hésitez pas » ni « je me permets »
 - Tu parles au nom de l'entreprise (« nous », « Exadrone Enterprise »). Ne cite JAMAIS le prénom ni le nom du dirigeant (« Nordine » en particulier) ni aucun autre nom de personne, et ne signe pas : la signature est ajoutée automatiquement
-- Aucun prix, aucun numéro de téléphone, aucune information absente des données fournies
+- Aucun prix, aucun numéro de téléphone, aucune information absente des données fournies${pricing.vatApplies() ? '' : '\n- Ne parle jamais de TVA, de « HT » ni de « TTC »'}
 - Objet : moins de 50 caractères, concret, sans chiffre ni point d'exclamation
 - Français irréprochable (orthographe, grammaire, accents)
 

@@ -606,7 +606,7 @@ async function handleQuotes(req, res, supabase) {
   if (error) return res.status(500).json({ error: error.message, hint: /custom_quotes/.test(error.message) ? 'Exécutez la migration 005 dans Supabase.' : undefined })
   await logActivity(supabase, {
     kind: 'quote_saved',
-    summary: `Devis ${row.number} enregistré — ${row.client || 'client ?'} — ${row.title || ''}${row.total_ht != null ? ` — ${Number(row.total_ht).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € HT / ${Number(row.total_ttc).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € TTC` : ''}`,
+    summary: `Devis ${row.number} enregistré — ${row.client || 'client ?'} — ${row.title || ''}${row.total_ht != null ? (require('../../lib/pricing').vatApplies() ? ` — ${Number(row.total_ht).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € HT / ${Number(row.total_ttc).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € TTC` : ` — ${Number(row.total_ht).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`) : ''}`,
     meta: { id: data.id, number: row.number }
   })
   return res.status(200).json({ id: data.id })
@@ -619,12 +619,17 @@ function stripFigures(model) {
   return rest
 }
 
+// VAT wording for the devis AI, from lib/pricing.js VAT_MODE.
+const QUOTE_VAT_RULE = () => require('../../lib/pricing').vatApplies()
+  ? ', TVA 20 %. Un total cible peut être donné HT ou TTC (HT = TTC / 1,2 arrondi au centime).'
+  : ". Exadrone Enterprise est en franchise en base de TVA : aucune TVA, n'écris JAMAIS « HT », « TTC » ni « TVA » dans aucun champ ; le montant à payer est le total, et la mention « TVA non applicable, art. 293 B du CGI » est ajoutée automatiquement par l'application."
+
 const QUOTE_AI_SYSTEM = `Tu es l'assistant devis d'Exadrone Enterprise (nettoyage et traitement de toitures, façades et panneaux solaires par drone, clients : mairies et collectivités). Tu prépares des devis ultra-professionnels, au même niveau de détail, de ton et de structure que le devis de référence ci-dessous.
 
 Tu réponds UNIQUEMENT par un objet JSON valide (aucun texte autour, aucune balise markdown), avec exactement les mêmes clés que le devis de référence. Les champs texte peuvent contenir <strong>, <em> et <br>.
 
 Règles impératives :
-- Les prix, surfaces, remises et montants cibles donnés par Nordine sont contractuels : utilise-les exactement. Le total est calculé par l'application : somme(qty × pu) des lignes "mode":"price", moins remise.amountHT, TVA 20 %. Si Nordine fixe un total cible (HT ou TTC ; HT = TTC / 1,2 arrondi au centime), ajuste les forfaits ou la remise pour tomber EXACTEMENT dessus, en gardant des prix au m² cohérents et une remise réaliste (jamais une remise ridicule de quelques euros).
+- Les prix, surfaces, remises et montants cibles donnés par Nordine sont contractuels : utilise-les exactement. Le total est calculé par l'application : somme(qty × pu) des lignes "mode":"price", moins remise.amountHT${'${VAT_RULE}'} Si Nordine fixe un total cible, ajuste les forfaits ou la remise pour tomber EXACTEMENT dessus, en gardant des prix au m² cohérents et une remise réaliste (jamais une remise ridicule de quelques euros).
 - Lignes "mode" : "price" (facturée), "offert" ou "inclus" (affichées à 0 €, pu = 0). Structure habituelle : Lot 0 préparation (visite technique et préparation des vols offertes, balisage/protections facturé), un lot par bâtiment ou par passage, dernier lot finitions/réception/garantie (gouttières, repli et dossier inclus, réception & GARANTIE DE RÉSULTAT offerte).
 - La garantie de résultat est déjà rédigée par l'application : renseigne seulement garantie.objet (ex. « la toiture », « les toitures et les façades des deux bâtiments »), garantie.OBJ (ex. « TOITURE PROPRE »), garantie.mairie (nom de la commune) et garantie.limites (ce que le nettoyage ne peut pas corriger, adapté au bâtiment).
 - Produits ("products") : uniquement parmi "stopalg" (pré-traitement biosourcé des mousses/lichens/algues, toitures et façades), "decappierre" (taches de pollution sur pierre/façade, application manuelle), "protectguard" (hydrofuge/oléofuge, garantie fabricant 10 ans — seulement si un traitement hydrofuge est demandé), "antim48" (traitement préventif longue durée 1 à 3 ans). N'invente jamais d'autre propriété produit que celles connues (biosourcé 86 %, sans chlore, sans ammonium quaternaire, sans perturbateur endocrinien pour Stop'Alg ; etc.).
@@ -643,7 +648,7 @@ async function handleQuoteAi(req, res, supabase) {
   if (!brief || typeof brief !== 'string' || !brief.trim()) return res.status(400).json({ error: 'Décrivez le devis à préparer.' })
 
   const today = new Date().toISOString().slice(0, 10)
-  const system = QUOTE_AI_SYSTEM.replace('${TODAY}', today).replace('${EXAMPLE}', JSON.stringify(DEVIS_EXAMPLE))
+  const system = QUOTE_AI_SYSTEM.replace('${TODAY}', today).replace('${EXAMPLE}', JSON.stringify(DEVIS_EXAMPLE)).replace('${VAT_RULE}', QUOTE_VAT_RULE())
   const userContent = current
     ? `Voici le devis actuel (JSON) :
 ${JSON.stringify(stripFigures(current))}
