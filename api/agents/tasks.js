@@ -114,25 +114,6 @@ async function insertOutreachEmail(supabase, row) {
   }
 }
 
-// Kept in sync with lib/pricing.js so blog prompts never quote a stale tarif.
-// Marco's list of linkable service pages — same source as the article
-// template's own service link (lib/service-pages.js).
-const SERVICE_PAGES_PROMPT = SERVICE_PAGES
-  .map(page => `  - ${page.path} : ${page.anchor} (sujets : ${page.keywords.slice(0, 5).join(', ')})`)
-  .join('\n')
-
-const BLOG_PRICE_TEXT = (() => {
-  const cheapest = pricing.getCheapestService()
-  const fmt = (n) => n.toFixed(2).replace('.', ',')
-  const grid = pricing.config.services.map(s => `${s.label.toLowerCase()} ${s.tiers ? pricing.describeTiers(s) : fmt(s.priceHT) + ' €'}`).join(' ; ')
-  // VAT wording follows lib/pricing.js VAT_MODE: in 'franchise' mode Marco never
-  // writes « HT », « TTC » or « TVA ».
-  if (pricing.vatApplies()) {
-    return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — HT/m², TVA 20% en sus, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € HT ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} € HT/m² »)`
-  }
-  return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — €/m², prix nets sans TVA, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} €/m² » ; ne jamais écrire « HT », « TTC » ni parler de TVA)`
-})()
-
 // Consolidates blog-writer/followup/outreach into one function to stay under
 // Vercel Hobby's 12-serverless-function limit. Original URLs (/api/agents/blog-writer,
 // /api/agents/outreach) are preserved via rewrites in vercel.json for the dashboard;
@@ -167,180 +148,48 @@ module.exports = async (req, res) => {
 }
 
 // ── blog-writer (Marco) ─────────────────────────────────────────────────────────
+// Approval workflow (lib/marco/workflow.js, décision du 18/12/2026) : Marco ne
+// publie jamais seul. Ici seulement les étapes faites par Marco :
+//   (défaut / weekly) proposer un sujet — sans appel Claude, possible même en pause
+//   research : sources fiables + 2-3 questions terrain (après approbation du sujet)
+//   draft : brouillon + vérification des faits + contrôle de doublon
+//   recheck : nouvelle vérification après modification du brouillon par Nordine
+// La publication se fait depuis /admin/ (api/admin/dashboard.js resource=marco).
 async function handleBlogWriter(req, res) {
   const supabase = getSupabase()
-
-  if (await isAgentBlocked(supabase, 'marco')) {
-    return res.status(200).json({ message: 'Marco est en pause — aucun article généré.' })
-  }
-  const marcoAgent = await getAgent(supabase, 'marco')
-
+  const workflow = require('../../lib/marco/workflow')
+  const action = req.query.action || 'propose'
+  const paused = await isAgentBlocked(supabase, 'marco')
   try {
-    const { data: topics, error: topicError } = await supabase
-      .from('blog_topics')
-      .select('*')
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true })
-      .limit(1)
-
-    if (topicError) throw new Error(`Topic fetch error: ${topicError.message}`)
-    if (!topics || topics.length === 0) {
-      return res.status(200).json({ message: 'Aucun sujet en attente' })
+    if (action === 'propose' || action === 'weekly') {
+      // The weekly cron does nothing while Marco is paused; a click in the
+      // dashboard may still ask for a topic (no Claude call, nothing published).
+      if (paused && isCronCall(req)) return res.status(200).json({ message: 'Marco est en pause — aucun sujet proposé.' })
+      const out = await workflow.proposeTopic(supabase)
+      return res.status(200).json(out.skipped ? { message: out.message } : { success: true, draft: out.draft, message: `Sujet proposé : « ${out.draft.topic} » — à approuver dans l'onglet Blog.` })
     }
-
-    const topic = topics[0]
-
-    const prompt = `Rédige un article de blog B2B professionnel en français de 1000 à 1400 mots.
-
-Sujet : "${topic.topic}"
-Mot-clé cible : "${topic.target_keyword}"
-Audience : collectivités territoriales, entreprises BTP, maîtres d'ouvrage, syndics, sociétés de rénovation façade. Jamais des particuliers.
-
-Structure obligatoire :
-- H1 : titre percutant incluant le mot-clé, 45 À 55 CARACTÈRES MAXIMUM (impératif — un H1 plus long est refusé, compte les caractères avant de répondre)
-- Introduction 150-200 mots : problématique professionnelle + promesse. Mentionne aussi, une fois et naturellement, la formulation générique du mot-clé sans qualificatif technique (ex. si le mot-clé cible est "nettoyage toiture drone", utilise aussi une fois "nettoyage de toiture" tout court) — cela capte les recherches génériques en plus des recherches spécifiques.
-- 3 ou 4 sections H2 avec contenu dense et concret. CHAQUE section H2 doit être décomposée en 2 sous-parties H3 (micro-intentions ou sous-angles concrets : ex. par type de bâtiment, par contrainte technique, par étape) — jamais un H2 seul suivi directement de paragraphes sans H3.
-- Une section H2 finale "Questions fréquentes" avec exactement 3 questions en H3, formulées comme une vraie question tapée dans un moteur de recherche ou posée à un assistant IA. Chaque réponse : un paragraphe de 2-3 phrases dont LA PREMIÈRE PHRASE répond directement et complètement à la question (style extrait de résultat de recherche / réponse d'assistant IA — auto-suffisante, sans renvoyer à "voir plus haut").
-- CTA final invitant à demander un devis gratuit
-
-Contraintes SEO :
-- Mot-clé utilisé naturellement 4 à 6 fois dans le texte
-- Sous-titres H2 et H3 descriptifs et informatifs, jamais génériques ("Introduction", "Avantages")
-- Paragraphes courts (3-5 lignes max)
-- Mentionner au moins 2 services Exadrone et placer, DANS LE CORPS du texte, 2 liens internes vers les pages de service qui correspondent le mieux au sujet, choisies dans cette liste :
-${SERVICE_PAGES_PROMPT}
-  IMPORTANT : l'ancre de chaque lien nomme la prestation (ex. « nettoyage de toiture et démoussage », « prix du nettoyage de façade ») dans une phrase naturelle — jamais « en savoir plus », « cliquez ici » ni le nom de la page répété à l'identique d'un article à l'autre.
-- Chiffres concrets : ${BLOG_PRICE_TEXT}, devis adapté à toute taille de projet, sans échafaudage à monter, avec moins de matériel d'accès et moins de temps passé sur place (ne cite JAMAIS de pourcentage d'économie ni de comparaison chiffrée avec l'échafaudage ou la nacelle : aucune source)
-
-${/drone/i.test(topic.target_keyword) ? '' : `Mot-clé intermédiaire (la personne ne cherche pas encore un drone) :
-- N'écris pas « drone » dans le H1, le TITLE ni le SLUG
-- Traite d'abord le sujet de façon neutre et vraiment utile : méthodes existantes, coûts, risques, erreurs à éviter — comme un guide indépendant
-- N'amène le drone qu'à partir de la seconde moitié de l'article, comme la solution qui évite l'échafaudage, la nacelle, le cordiste ou de monter sur le toit, sans dénigrer les autres méthodes
-`}
-Ton : expert technique, pédagogique, rassurant pour décideurs publics et privés.
-
-Format de sortie : HTML valide avec uniquement h1, h2, h3, p, ul, li, strong, a (pas de html/head/body). Liens internes avec le chemin exact de la liste ci-dessus (ex. href="/nettoyage-toiture").
-
-Termine par ces 3 lignes exactes :
-SLUG:[kebab-case-max-60-chars]
-META:[meta description 130-155 caractères incluant le mot-clé — jamais vide, cette ligne est obligatoire]
-TITLE:[titre H1 exact, 45-55 caractères]${instructionsPromptBlock(marcoAgent)}`
-
-    // Streamed (long output). max_tokens covers thinking (effort high) plus a
-    // ~1400-word HTML article; a truncated article raises instead of being
-    // published. Retries on 429/5xx are handled by the shared wrapper.
-    let articleRaw
+    if (!['research', 'draft', 'recheck'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
+    if (paused) return res.status(423).json({ error: 'Marco est en pause : approuvez son premier sujet dans l\'onglet Blog pour le réactiver.' })
+    if (!req.query.id) return res.status(400).json({ error: 'id requis' })
+    const draft = await workflow.getDraft(supabase, req.query.id)
+    const marcoAgent = await getAgent(supabase, 'marco')
+    const run = action === 'research' ? workflow.research(supabase, draft)
+      : action === 'draft' ? workflow.writeDraft(supabase, draft, { instructions: instructionsPromptBlock(marcoAgent) })
+        : workflow.recheck(supabase, draft)
     try {
-      ;({ text: articleRaw } = await callClaude({
-        agent: 'marco',
-        supabase,
-        stream: true,
-        timeoutMs: 240000,
-        params: { max_tokens: 32000, messages: [{ role: 'user', content: prompt }] }
-      }))
+      return res.status(200).json(await run)
     } catch (e) {
-      await alertOnce(supabase, 'marco', e)
-      throw new Error(`Claude error: ${e.message}`)
+      await supabase.from('marco_drafts').update({ last_error: String(e.message).slice(0, 500), updated_at: new Date().toISOString() }).eq('id', draft.id)
+      if (e.kind) await alertOnce(supabase, 'marco', e)
+      throw e
     }
-    // An article without its SLUG/META/TITLE lines was cut or malformed: never publish it.
-    if (!/^TITLE:.+$/m.test(articleRaw) || !/<h1[\s>]/i.test(articleRaw)) {
-      const err = new ClaudeCallError('Article incomplet (titre ou H1 manquant) : non publié', { kind: 'empty', agent: 'marco' })
-      await alertOnce(supabase, 'marco', err)
-      throw err
-    }
-
-    const slugMatch = articleRaw.match(/^SLUG:(.+)$/m)
-    const metaMatch = articleRaw.match(/^META:(.+)$/m)
-    const titleMatch = articleRaw.match(/^TITLE:(.+)$/m)
-
-    // The model's slug is normalized too: never a word cut in half.
-    const slug = generateSlug(slugMatch?.[1]?.trim() || topic.topic)
-    const title = (titleMatch?.[1] || topic.topic).trim()
-
-    const contentHtml = articleRaw
-      .replace(/^SLUG:.+$/m, '')
-      .replace(/^META:.+$/m, '')
-      .replace(/^TITLE:.+$/m, '')
-      .trim()
-
-    // Belt-and-suspenders: never persist an empty meta description even if the
-    // model skips the META: line — this was silently happening on ~10 of the
-    // first 13 generated articles and shipped with an empty <meta description>.
-    let metaDescription = (metaMatch?.[1] || '').trim().slice(0, 155)
-    if (!metaDescription) {
-      const plainText = contentHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-      metaDescription = plainText.slice(0, 150).replace(/\s+\S*$/, '') + '…'
-    }
-
-    let article = null
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const { data, error } = await supabase
-          .from('blog_articles')
-          .insert({
-            title,
-            slug,
-            content_html: contentHtml,
-            meta_description: metaDescription,
-            target_keyword: topic.target_keyword,
-            published_at: new Date().toISOString()
-          })
-          .select('id, slug, title')
-          .single()
-
-        if (error) throw new Error(error.message)
-        article = data
-        break
-      } catch (e) {
-        if (attempt === 1) throw new Error(`Article save error: ${e.message}`)
-        await new Promise(r => setTimeout(r, 1000))
-      }
-    }
-
-    await supabase
-      .from('blog_topics')
-      .update({ status: 'published' })
-      .eq('id', topic.id)
-
-    const wordCount = contentHtml.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length
-    await logActivity(supabase, {
-      agent: 'marco', kind: 'article_published',
-      summary: `Article publié : « ${article.title} » (/blog/${article.slug}, ${wordCount} mots, mot-clé « ${topic.target_keyword} »)`,
-      meta: { slug: article.slug }
-    })
-
-    return res.status(200).json({
-      success: true,
-      articleId: article.id,
-      slug: article.slug,
-      title: article.title,
-      wordCount,
-      url: `https://exadrone-enterprise.com/blog/${article.slug}`
-    })
   } catch (error) {
-    console.error('Blog writer error:', error)
+    console.error('Marco workflow error:', error.message)
     return res.status(500).json({ error: error.message })
   }
 }
 
-// kebab-case, accents removed, at most 60 characters, cut only between two
-// words (existing slugs are left untouched — new articles only).
-const SLUG_MAX = 60
-function generateSlug(text) {
-  const full = String(text || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/['’]/g, '-')
-    .replace(/[^a-z0-9\s-]/g, ' ')
-    .trim()
-    .replace(/[\s-]+/g, '-')
-    .replace(/^-|-$/g, '')
-  if (full.length <= SLUG_MAX) return full
-  const cut = full.slice(0, SLUG_MAX + 1)
-  const lastBreak = cut.lastIndexOf('-')
-  return (lastBreak > 0 ? cut.slice(0, lastBreak) : full.slice(0, SLUG_MAX)).replace(/-$/, '')
-}
+const { generateSlug } = require('../../lib/slug')
 
 // ── followup (Hugo) ──────────────────────────────────────────────────────────────
 // Shared by Hugo's relances: even shorter than the first email, same anonymity.

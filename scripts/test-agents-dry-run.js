@@ -3,7 +3,7 @@
 //   - Supabase is an in-memory fake (no read or write in production).
 //   - Every email path is replaced by a stub that throws if it is ever called.
 //   - RESEND_API_KEY / NOTIFICATION_EMAIL are removed from the environment.
-// Usage: ANTHROPIC_API_KEY=… node scripts/test-agents-dry-run.js [victoria|marco|chloe|hugo|hugoExpired|failure]…
+// Usage: ANTHROPIC_API_KEY=… node scripts/test-agents-dry-run.js [victoria|marco|marcoBlockers|chloe|hugo|hugoExpired|failure]…
 const path = require('path')
 const root = path.join(__dirname, '..')
 delete process.env.RESEND_API_KEY
@@ -102,17 +102,66 @@ async function victoria() {
   return { ok: !!text && !err, detail: err ? err.error : `${words(text)} mots : « ${text.slice(0, 220).replace(/\s+/g, ' ')}… »` }
 }
 
+// Marco now writes a draft only (approval workflow, lib/marco/workflow.js):
+// one streamed draft call + one fact-check call, nothing published.
+const MARCO_DRAFT = {
+  id: 'd1', kind: 'nouvel', status: 'reponses_donnees', topic: 'Nettoyage de toiture par drone en copropriété : quelles autorisations ?',
+  target_keyword: 'nettoyage toiture drone copropriété', service_page: '/nettoyage-toiture',
+  sources: [{ titre: 'Arrêté du 3 décembre 2020 relatif à l\'utilisation de l\'espace aérien par les aéronefs sans équipage', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000042635969', officielle: true, apport: 'Cadre des vols de drones en catégorie spécifique' }],
+  field_questions: [{ question: 'Combien de temps faut-il pour obtenir les autorisations en ville ?', reponse: 'Je ne communique pas de délai sans avoir vu le site.' }]
+}
 async function marco() {
   currentFake = fakeSupabase({
     ...baseFixtures,
-    blog_topics: [{ id: 't1', topic: 'Nettoyage de toiture par drone : quelles autorisations en ville ?', target_keyword: 'nettoyage toiture drone autorisation', status: 'pending' }],
-    blog_articles: (st) => st.op === 'insert' ? [{ id: 'a1', slug: st.payload.slug, title: st.payload.title }] : []
+    marco_drafts: (st) => st.op === 'update' ? [{ ...MARCO_DRAFT, ...st.payload }] : [MARCO_DRAFT],
+    blog_articles: []
   })
   const tasks = require(path.join(root, 'api/agents/tasks.js'))
   const res = fakeRes()
-  await tasks({ method: 'POST', headers: { authorization: `Bearer ${process.env.CRON_SECRET = 'dry'}` }, query: { agent: 'blog-writer' } }, res)
-  const article = writes.filter(w => w.table === 'blog_articles' && w.op === 'insert').pop()?.payload
-  return { ok: res.statusCode === 200 && !!article, detail: article ? `« ${article.title} » — ${words(article.content_html)} mots, slug ${article.slug} (enregistrement simulé, rien publié)` : JSON.stringify(res.body) }
+  const start = writes.length
+  await tasks({ method: 'POST', headers: { authorization: `Bearer ${process.env.CRON_SECRET = 'dry'}` }, query: { agent: 'blog-writer', action: 'draft', id: 'd1' } }, res)
+  if (res.statusCode !== 200) return { ok: false, detail: res.body?.error || `HTTP ${res.statusCode}` }
+  const mine = writes.slice(start)
+  const saved = mine.filter(w => w.table === 'marco_drafts' && w.op === 'update').pop()?.payload
+  const published = mine.some(w => w.table === 'blog_articles' && ['insert', 'update'].includes(w.op))
+  return {
+    ok: res.statusCode === 200 && !!saved?.draft_html && !published,
+    detail: saved ? `« ${saved.draft_title} » — ${words(saved.draft_html)} mots, ${saved.fact_check?.affirmations?.length ?? 0} affirmation(s) vérifiée(s), statut ${saved.status}${saved.blockers?.length ? ` (blocages : ${saved.blockers.join(' · ')})` : ''} — publié : ${published ? 'OUI (anomalie)' : 'non'}` : JSON.stringify(res.body)
+  }
+}
+
+// Offline (no Claude call): publication is refused while a blocker remains,
+// and accepted once the draft is clean.
+async function marcoBlockers() {
+  const wf = require(path.join(root, 'lib/marco/workflow.js'))
+  const base = { ...MARCO_DRAFT, status: 'brouillon_pret', draft_title: 'Nettoyage de toiture en copropriété par drone', draft_meta: 'Meta', draft_slug: 'nettoyage-toiture-copropriete-drone-test',
+    draft_html: '<h1>Titre</h1><p>Voir le <a href="/nettoyage-toiture">nettoyage de toiture</a>.</p>', fact_check: { affirmations: [] }, duplicate_check: { is_duplicate: false, matches: [] } }
+  const cases = [
+    ['[À COMPLÉTER]', { draft_html: base.draft_html + '<p>[À COMPLÉTER : délai]</p>' }],
+    ['affirmation non étayée', { fact_check: { affirmations: [{ texte: 'Le drone divise le coût par deux', statut: 'non_etayee', justification: '' }] } }],
+    ['doublon', { duplicate_check: { is_duplicate: true, matches: [{ path: '/nettoyage-toiture', score: 0.8 }] } }],
+    ['pourcentage d\'économie', { draft_html: base.draft_html + '<p>30 à 50 % moins cher qu\'un échafaudage.</p>' }],
+    ['sans lien service', { draft_html: '<h1>Titre</h1><p>Texte.</p>' }]
+  ]
+  const out = []
+  for (const [label, patch] of cases) {
+    currentFake = fakeSupabase({ ...baseFixtures, marco_drafts: [], blog_articles: [] })
+    let refused = false
+    try { await wf.publish(currentFake, { ...base, ...patch }) } catch (e) { refused = /refusée/.test(e.message) }
+    out.push(`${label} : ${refused ? 'refusé' : 'PUBLIÉ (anomalie)'}`)
+  }
+  currentFake = fakeSupabase({ ...baseFixtures, marco_drafts: (st) => [{ ...base, ...(st.payload || {}) }], blog_articles: [], blog_topics: [] })
+  const before = writes.length
+  const ok = await wf.publish(currentFake, base).then(() => true, (e) => e.message)
+  const inserted = writes.slice(before).some(w => w.table === 'blog_articles' && w.op === 'insert')
+  out.push(`brouillon propre : ${ok === true && inserted ? 'publié (simulé)' : ok}`)
+  // Topic proposal: code only, possible while paused
+  currentFake = fakeSupabase({ ...baseFixtures, marco_drafts: (st) => st.op === 'insert' ? [{ id: 'n1', ...st.payload }] : [], blog_articles: [], seo_imports: [],
+    blog_topics: [{ id: 7, topic: 'Nettoyage de toiture par drone : quelles autorisations en ville ?', target_keyword: 'nettoyage toiture drone autorisation', status: 'pending' }] })
+  const prop = await wf.proposeTopic(currentFake, { kind: 'nouvel' })
+  out.push(`proposition : ${prop.draft ? `« ${prop.draft.topic} » (${prop.draft.kind})` : prop.message}`)
+  const allRefused = out.slice(0, cases.length).every(l => /refusé$/.test(l))
+  return { ok: allRefused && ok === true && inserted && !!prop.draft, detail: out.join(' ; ') }
 }
 
 async function chloe() {
@@ -185,7 +234,7 @@ async function failure() {
   }
 }
 
-const ALL = { victoria, marco, chloe, hugo, hugoExpired, failure }
+const ALL = { victoria, marco, marcoBlockers, chloe, hugo, hugoExpired, failure }
 ;(async () => {
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY manquante'); process.exit(2) }
   const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(ALL)

@@ -34,6 +34,8 @@ module.exports = async (req, res) => {
     case 'roof-photo': return handleRoofPhoto(req, res, supabase)
     case 'agent-health': return handleAgentHealth(req, res, supabase)
     case 'tenders': return handleTenders(req, res, supabase)
+    case 'marco': return handleMarco(req, res, supabase)
+    case 'seo': return handleSeo(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -434,16 +436,22 @@ async function handleAnalytics(req, res, supabase) {
   const since30d = isoDaysAgo(30)
   const since7d = isoDaysAgo(7)
 
-  const [
+  let [
     { count: viewsToday, error: e1 },
     { data: views30d, error: e2 },
     { data: recent, error: e3 }
   ] = await Promise.all([
-    supabase.from('page_views').select('id', { count: 'exact', head: true }).gte('created_at', todayStart),
+    supabase.from('page_views').select('id', { count: 'exact', head: true }).gte('created_at', todayStart).not('path', 'like', '/__event/%'),
     supabase.from('page_views').select('path, referrer, visitor_id, session_id, device_type, country, created_at').gte('created_at', since30d),
     supabase.from('page_views').select('path, referrer, device_type, country, created_at').order('created_at', { ascending: false }).limit(30)
   ])
   if (e1 || e2 || e3) return res.status(500).json({ error: (e1 || e2 || e3).message })
+
+  // Phone-click events (/__event/tel, script.js) are not page views: they are
+  // counted in the SEO section only. All counts below exclude them.
+  const isEvent = (r) => typeof r.path === 'string' && r.path.startsWith('/__event/')
+  views30d = (views30d || []).filter(r => !isEvent(r))
+  recent = (recent || []).filter(r => !isEvent(r))
 
   const rows7d = (views30d || []).filter(r => r.created_at >= since7d)
 
@@ -1140,4 +1148,161 @@ async function handleTenders(req, res, supabase) {
     }
   }
   return res.status(405).json({ error: 'Method not allowed' })
+}
+
+// ── Marco : workflow d'approbation (lib/marco/workflow.js, migration 016) ─────
+// Les étapes rédigées par Claude (sources, brouillon, vérification) passent par
+// /api/agents/tasks?agent=blog-writer ; ici la lecture et les décisions de Nordine.
+const MIGRATION_016 = 'Migration 016 non exécutée dans Supabase : le workflow de Marco et la section SEO ne sont pas encore disponibles.'
+const missingTable = (error) => error && /marco_drafts|seo_imports|does not exist|schema cache/i.test(error.message || '')
+
+async function handleMarco(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const workflow = require('../../lib/marco/workflow')
+  if (req.method === 'GET') {
+    const [{ data, error }, { data: agent }, { data: settings }] = await Promise.all([
+      supabase.from('marco_drafts').select('*').order('created_at', { ascending: false }).limit(40),
+      supabase.from('agents').select('status').eq('slug', 'marco').single(),
+      supabase.from('settings').select('paused_all').eq('id', true).single()
+    ])
+    if (missingTable(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_016, drafts: [] })
+    if (error) return res.status(500).json({ error: error.message })
+    return res.status(200).json({ drafts: data || [], marcoStatus: agent?.status || 'active', pausedAll: !!settings?.paused_all })
+  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const body = req.body || {}
+  const now = new Date().toISOString()
+  try {
+    if (body.action === 'propose') {
+      const out = await workflow.proposeTopic(supabase)
+      return res.status(200).json(out)
+    }
+    if (!body.id) return res.status(400).json({ error: 'id requis' })
+    const draft = await workflow.getDraft(supabase, body.id)
+
+    if (body.action === 'update_topic') {
+      if (draft.status !== 'sujet_propose') return res.status(409).json({ error: 'Le sujet ne se modifie qu\'avant son approbation' })
+      const patch = {}
+      for (const k of ['topic', 'target_keyword', 'service_page']) if (typeof body[k] === 'string' && body[k].trim()) patch[k] = body[k].trim().slice(0, 300)
+      const { data, error } = await supabase.from('marco_drafts').update({ ...patch, updated_at: now }).eq('id', draft.id).select('*').single()
+      if (error) throw new Error(error.message)
+      return res.status(200).json({ draft: data })
+    }
+    if (body.action === 'approve_topic') {
+      if (draft.status !== 'sujet_propose') return res.status(409).json({ error: 'Ce sujet n\'attend pas d\'approbation' })
+      const { count: before } = await supabase.from('marco_drafts').select('id', { count: 'exact', head: true }).not('topic_approved_at', 'is', null)
+      const { data, error } = await supabase.from('marco_drafts').update({ status: 'sujet_approuve', topic_approved_at: now, updated_at: now }).eq('id', draft.id).select('*').single()
+      if (error) throw new Error(error.message)
+      // Décision du 18/12/2026 : Marco reste en pause jusqu'à l'approbation de
+      // son premier sujet. Les sujets suivants ne touchent plus à son statut.
+      let reactivated = false
+      const { data: agent } = await supabase.from('agents').select('status').eq('slug', 'marco').single()
+      if (!before && agent?.status === 'paused') {
+        await supabase.from('agents').update({ status: 'active', updated_at: now }).eq('slug', 'marco')
+        reactivated = true
+      }
+      await logActivity(supabase, { agent: 'marco', kind: 'topic_approved', summary: `Sujet approuvé par Nordine : « ${draft.topic} »${reactivated ? ' — Marco réactivé (premier sujet approuvé)' : ''}`, meta: { draft_id: draft.id } })
+      return res.status(200).json({ draft: data, reactivated })
+    }
+    if (body.action === 'answers') {
+      if (!['questions_posees', 'reponses_donnees'].includes(draft.status)) return res.status(409).json({ error: 'Pas de questions en attente pour ce sujet' })
+      const answers = Array.isArray(body.answers) ? body.answers : []
+      const questions = (draft.field_questions || []).map((q, i) => ({ question: q.question, reponse: String(answers[i] || '').trim().slice(0, 2000) }))
+      if (questions.some(q => !q.reponse)) return res.status(400).json({ error: 'Répondez à chaque question (« je ne sais pas » est une réponse valable)' })
+      const { data, error } = await supabase.from('marco_drafts').update({ field_questions: questions, status: 'reponses_donnees', updated_at: now }).eq('id', draft.id).select('*').single()
+      if (error) throw new Error(error.message)
+      return res.status(200).json({ draft: data })
+    }
+    if (body.action === 'edit') {
+      if (!['brouillon_pret', 'bloque'].includes(draft.status)) return res.status(409).json({ error: 'Aucun brouillon modifiable' })
+      const next = { ...draft }
+      for (const k of ['draft_title', 'draft_meta', 'draft_html']) if (typeof body[k] === 'string') next[k] = body[k]
+      next.draft_html = workflow.sanitizeHtml(next.draft_html)
+      next.draft_title = String(next.draft_title || '').replace(/<[^>]*>/g, '').slice(0, 200)
+      next.draft_meta = String(next.draft_meta || '').replace(/<[^>]*>/g, '').slice(0, 160)
+      if (next.fact_check) next.fact_check = { ...next.fact_check, modifie_apres_verification: true }
+      next.blockers = workflow.codeBlockers(next)
+      const { data, error } = await supabase.from('marco_drafts').update({
+        draft_title: next.draft_title, draft_meta: next.draft_meta, draft_html: next.draft_html, fact_check: next.fact_check,
+        blockers: next.blockers, status: next.blockers.length ? 'bloque' : 'brouillon_pret', updated_at: now
+      }).eq('id', draft.id).select('*').single()
+      if (error) throw new Error(error.message)
+      return res.status(200).json({ draft: data })
+    }
+    if (body.action === 'reject') {
+      if (draft.status === 'publie') return res.status(409).json({ error: 'Déjà publié' })
+      const { data, error } = await supabase.from('marco_drafts').update({ status: 'rejete', updated_at: now }).eq('id', draft.id).select('*').single()
+      if (error) throw new Error(error.message)
+      await logActivity(supabase, { agent: 'marco', kind: 'topic_rejected', summary: `Sujet rejeté par Nordine : « ${draft.topic} »`, meta: { draft_id: draft.id } })
+      return res.status(200).json({ draft: data })
+    }
+    if (body.action === 'publish') {
+      try {
+        return res.status(200).json(await workflow.publish(supabase, draft))
+      } catch (e) {
+        return res.status(409).json({ error: e.message, blockers: e.blockers || null })
+      }
+    }
+    return res.status(400).json({ error: 'action inconnue' })
+  } catch (e) {
+    if (missingTable(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_016 })
+    return res.status(500).json({ error: e.message })
+  }
+}
+
+// ── SEO : imports Search Console + demandes de devis + clics téléphone ───────
+async function handleSeo(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const seo = require('../../lib/seo/stats')
+  if (req.method === 'POST') {
+    const { csv, period_label, file_name } = req.body || {}
+    if (!csv || typeof csv !== 'string') return res.status(400).json({ error: 'Fichier CSV manquant' })
+    if (csv.length > 2_000_000) return res.status(413).json({ error: 'Fichier trop volumineux (2 Mo maximum)' })
+    let parsed
+    try { parsed = seo.parseSearchConsoleCsv(csv) } catch (e) { return res.status(400).json({ error: e.message }) }
+    const { data, error } = await supabase.from('seo_imports').insert({
+      kind: parsed.kind, period_label: String(period_label || '').slice(0, 120) || null, file_name: String(file_name || '').slice(0, 200) || null,
+      row_count: parsed.rows.length, rows: parsed.rows
+    }).select('id, kind, period_label, row_count, imported_at').single()
+    if (missingTable(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_016 })
+    if (error) return res.status(500).json({ error: error.message })
+    return res.status(200).json({ imported: data })
+  }
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+
+  const since30 = isoDaysAgo(30)
+  const baselineIso = `${seo.BASELINE.date}T00:00:00Z`
+  const latest = async (kind) => {
+    const { data, error } = await supabase.from('seo_imports').select('id, kind, period_label, file_name, row_count, imported_at, rows').eq('kind', kind).order('imported_at', { ascending: false }).limit(1)
+    if (error) return { error }
+    return { row: (data || [])[0] || null }
+  }
+  const [q, p, imports, leads30, leadsSince, tel30] = await Promise.all([
+    latest('requetes'), latest('pages'),
+    supabase.from('seo_imports').select('id, kind, period_label, file_name, row_count, imported_at').order('imported_at', { ascending: false }).limit(20),
+    supabase.from('leads').select('source, created_at').gte('created_at', since30),
+    supabase.from('leads').select('id', { count: 'exact', head: true }).gte('created_at', baselineIso),
+    supabase.from('page_views').select('referrer, created_at').eq('path', '/__event/tel').gte('created_at', since30)
+  ])
+  const migrationMissing = missingTable(q.error) || missingTable(p.error) || missingTable(imports.error)
+  const bySource = {}
+  for (const l of leads30.data || []) bySource[l.source || 'autre'] = (bySource[l.source || 'autre'] || 0) + 1
+  const telByPage = {}
+  for (const t of tel30.data || []) telByPage[t.referrer || '—'] = (telByPage[t.referrer || '—'] || 0) + 1
+  const meta = (r) => r ? { period_label: r.period_label, file_name: r.file_name, row_count: r.row_count, imported_at: r.imported_at } : null
+  return res.status(200).json({
+    migrationMissing, message: migrationMissing ? MIGRATION_016 : null,
+    baseline: seo.BASELINE,
+    queries: q.row ? { ...meta(q.row), ...seo.summarizeQueries(q.row.rows || []) } : null,
+    pages: p.row ? { ...meta(p.row), ...seo.summarizePages(p.row.rows || []) } : null,
+    imports: imports.data || [],
+    conversions: {
+      quotes30d: (leads30.data || []).length,
+      quotesBySource30d: Object.entries(bySource).sort((a, b) => b[1] - a[1]),
+      quotesSinceBaseline: leadsSince.count || 0,
+      phoneClicks30d: (tel30.data || []).length,
+      phoneClicksByPage30d: Object.entries(telByPage).sort((a, b) => b[1] - a[1]),
+      consentNote: 'Les clics téléphone ne sont comptés que pour les visiteurs qui ont accepté la mesure d\'audience (bannière cookies) : le chiffre réel est plus élevé. Les demandes de devis viennent des formulaires et de Victoria, sans cookie.'
+    }
+  })
 }

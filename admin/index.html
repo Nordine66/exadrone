@@ -439,6 +439,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           Visiteurs du site
         </button>
+        <button class="tab nav-item" data-tab="seo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="14 7 21 7 21 14"/></svg>
+          SEO
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -496,6 +500,9 @@
 
         <!-- DEVIS TAB — built by admin/devis-editor.js -->
         <div class="tab-content" id="tab-devis"></div>
+
+        <!-- SEO TAB — built by admin/seo.js -->
+        <div class="tab-content" id="tab-seo"></div>
 
         <!-- ALICE TAB — built by admin/alice.js -->
         <div class="tab-content" id="tab-alice"></div>
@@ -703,7 +710,7 @@ Mairie de Test,Jean Dupont,jean@mairie-test.fr,Collectivité,mairie-test.fr" sty
             <div class="generate-bar">
               <button class="btn-primary" id="generate-btn">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Générer un nouvel article <span class="cost-pill" title="Utilise vos crédits Anthropic (montant estimé)">€ ≈ 5-15 ct</span>
+                Proposer un sujet à Marco <span class="cost-pill" title="Sans appel IA : Marco choisit un sujet, rien n'est publié">gratuit</span>
               </button>
               <span class="topics-remaining" id="topics-remaining-label">
                 <span class="spinner" style="width:13px;height:13px;border-width:1.5px"></span>
@@ -907,7 +914,8 @@ const TAB_META = {
   exclusions: { title: 'Exclusions relances', subtitle: 'Prospects que Hugo et Chloé ne doivent plus contacter' },
   blog: { title: 'Blog', subtitle: 'Articles SEO rédigés par Marco' },
   emails: { title: 'Emails envoyés', subtitle: 'Historique complet des envois de Chloé et Hugo' },
-  analytics: { title: 'Visiteurs du site', subtitle: "Qui visite le site et ce qu'il consulte (mesure d'audience interne)" }
+  analytics: { title: 'Visiteurs du site', subtitle: "Qui visite le site et ce qu'il consulte (mesure d'audience interne)" },
+  seo: { title: 'SEO', subtitle: 'Search Console, pages qui vendent, demandes de devis et clics téléphone — comparés au 13/12/2026' }
 }
 const tabCache = {}
 function isFresh(key, ttl = 20000) { return tabCache[key] && Date.now() - tabCache[key] < ttl }
@@ -935,6 +943,8 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'devis' && window.DevisEditor) window.DevisEditor.open()
     if (name === 'toitures' && window.Toitures) window.Toitures.open()
     if (name === 'alice' && window.Alice) window.Alice.open()
+    if (name === 'seo' && window.SeoTab) window.SeoTab.open()
+    if (name === 'blog' && window.MarcoWorkflow) window.MarcoWorkflow.load()
   })
 })
 
@@ -1799,14 +1809,18 @@ function setGenerateStatus(type, html) {
 
 generateBtn.addEventListener('click', async () => {
   generateBtn.disabled = true
-  setGenerateStatus('loading', `<span class="spinner"></span> Génération en cours… (20–40 secondes)`)
+  setGenerateStatus('loading', `<span class="spinner"></span> Marco cherche un sujet…`)
 
   try {
     const data = await API('/api/agents/blog-writer', { method: 'POST' })
 
     if (data.error) {
       setGenerateStatus('error', `<strong>Erreur :</strong> ${esc(data.error)}`)
-    } else if (data.message === 'Aucun sujet en attente' || data.message === 'Marco est en pause — aucun article généré.') {
+    } else if (data.draft) {
+      // Workflow d'approbation (admin/marco.js) : le sujet attend votre accord.
+      setGenerateStatus('success', `<strong>✓ Sujet proposé</strong><br><span style="color:var(--muted);font-size:.82rem">${esc(data.draft.topic)} — à approuver dans « Marco — sujets et brouillons à valider » ci-dessus.</span>`)
+      if (window.MarcoWorkflow) window.MarcoWorkflow.load()
+    } else if (data.message) {
       setGenerateStatus('error', esc(data.message))
     } else {
       setGenerateStatus('success',
@@ -1912,5 +1926,7 @@ function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '�
 <script src="/admin/devis-editor.js"></script>
 <script src="/admin/toitures.js"></script>
 <script src="/admin/alice.js"></script>
+<script src="/admin/marco.js"></script>
+<script src="/admin/seo.js"></script>
 </body>
 </html>

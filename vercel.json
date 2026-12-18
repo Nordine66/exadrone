@@ -20,6 +20,10 @@
   },
   "crons": [
     {
+      "path": "/api/agents/tasks?agent=blog-writer&action=weekly",
+      "schedule": "0 8 * * 1"
+    },
+    {
       "path": "/api/agents/tasks?agent=outreach&action=send-batch&slot=6",
       "schedule": "5 6 * * *"
     },
