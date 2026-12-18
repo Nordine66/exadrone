@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { createClient } = require('@supabase/supabase-js')
 const { pickServicePages } = require('../../lib/service-pages')
+const pricing = require('../../lib/pricing')
 
 // Consolidates article + listing into one function to stay under Vercel
 // Hobby's 12-serverless-function limit. Original URLs (/api/blog/listing,
@@ -96,7 +97,7 @@ function blogCardHtml(article) {
         <div class="blog-card-body">
           <span class="blog-card-meta">${esc(category)} · ${esc(date)}</span>
           <h2>${esc(article.title)}</h2>
-          <p>${esc(article.meta_description)}</p>
+          <p>${esc(pricing.stripVatWording(article.meta_description))}</p>
           <span class="blog-card-link">Lire l'article →</span>
         </div>
       </a>`
@@ -129,6 +130,10 @@ async function handleArticle(req, res) {
   }
 
   if (!article) return res.status(404).send(notFoundPage())
+
+  // Franchise en base de TVA (lib/pricing.js VAT_MODE): no « HT » / « TVA en
+  // sus » in articles written before the switch. Amounts are unchanged.
+  for (const k of ['title', 'meta_description', 'content_html']) article[k] = pricing.stripVatWording(article[k])
 
   const publishedDate = new Date(article.published_at).toLocaleDateString('fr-FR', {
     year: 'numeric', month: 'long', day: 'numeric'

@@ -125,7 +125,12 @@ const BLOG_PRICE_TEXT = (() => {
   const cheapest = pricing.getCheapestService()
   const fmt = (n) => n.toFixed(2).replace('.', ',')
   const grid = pricing.config.services.map(s => `${s.label.toLowerCase()} ${s.tiers ? pricing.describeTiers(s) : fmt(s.priceHT) + ' €'}`).join(' ; ')
-  return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — HT/m², TVA 20% en sus, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € HT ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} € HT/m² »)`
+  // VAT wording follows lib/pricing.js VAT_MODE: in 'franchise' mode Marco never
+  // writes « HT », « TTC » or « TVA ».
+  if (pricing.vatApplies()) {
+    return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — HT/m², TVA 20% en sus, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € HT ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} € HT/m² »)`
+  }
+  return `tarifs dégressifs au m² selon la surface, le palier atteint s'appliquant à toute la surface (${grid} — €/m², prix nets sans TVA, forfait minimum ${fmt(pricing.config.minimumOrderHT)} € ; pour un prix d'appel, citer « à partir de ${fmt(cheapest.priceHT)} €/m² » ; ne jamais écrire « HT », « TTC » ni parler de TVA)`
 })()
 
 // Consolidates blog-writer/followup/outreach into one function to stay under
@@ -343,7 +348,7 @@ const FOLLOWUP_RULES = `Règles :
 - 2 à 3 phrases au total, « Bonjour, » compris, 40 mots maximum ; ton léger, jamais insistant ni culpabilisant
 - Ne répète pas le premier email : un seul angle neuf ou un simple rappel du but, puis UNE question courte et peu engageante en dernière phrase (ex. « Est-ce un sujet pour vous ? », ou « Dois-je clore le dossier ? »)
 - Tu parles au nom de l'entreprise (« nous »). Ne cite JAMAIS le prénom ni le nom du dirigeant (« Nordine » en particulier) et ne signe pas : la signature est ajoutée automatiquement
-- Aucun prix, aucun chiffre ni référence inventés
+- Aucun prix, aucun chiffre ni référence inventés${pricing.vatApplies() ? '' : '\n- Ne parle jamais de TVA, de « HT » ni de « TTC »'}
 - Vouvoiement, français irréprochable
 - Sortie : uniquement le corps de l'email en HTML simple (balises <p>), sans objet, sans signature, sans pied de page ni lien de désinscription`
 
@@ -367,8 +372,8 @@ ${step === 1
 ${FOLLOWUP_RULES}`
 }
 
-// Relances per day when agents.config.daily_limit isn't set for Hugo.
-const HUGO_DEFAULT_DAILY_LIMIT = 60
+// Daily cap (30 by default) and the 10-day expiry rule live in lib/followups.js.
+const { HUGO_DEFAULT_DAILY_LIMIT, FOLLOWUP_EXPIRY_DAYS, followupState } = require('../../lib/followups')
 // Hugo writes one relance at a time: stop taking new ones before Vercel's
 // 300 s limit cuts the function (what's left goes out on the next run).
 const FOLLOWUP_TIME_BUDGET_MS = 230 * 1000
@@ -383,7 +388,6 @@ async function handleFollowup(req, res) {
   if (autoSendOff(req, settings)) return res.status(200).json({ followup1: 0, followup2: 0, reason: 'Envois automatiques désactivés' })
 
   const delayDays = agent?.config?.followup_delay_days ?? 4
-  const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000)
   // Daily cap on relances (none before): after an outage every overdue relance
   // would otherwise leave in one morning. agents.config.daily_limit for Hugo
   // overrides it; the dashboard preview shows what is waiting.
@@ -394,7 +398,7 @@ async function handleFollowup(req, res) {
   let remainingToday = Math.max(0, dailyLimit - (sentTodayHugo || 0))
   let claudeDown = null
 
-  const results = { followup1: 0, followup2: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0 }
+  const results = { followup1: 0, followup2: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0, expired: 0 }
   const recipients = []
 
   const steps = [
@@ -411,16 +415,41 @@ async function handleFollowup(req, res) {
 
     if (error) { console.error('Hugo fetch error:', error); continue }
 
+    // Relances scheduled more than FOLLOWUP_EXPIRY_DAYS ago are never sent
+    // (after an outage they would arrive weeks late): mark them expired, keep
+    // the rows. Done for the whole list before the daily cap can stop the loop.
+    const lastSentOf = (p) => {
+      const times = (p.outreach_emails || []).filter(s => s.status === 'sent').map(s => Date.parse(s.sent_at)).filter(Boolean)
+      return times.length ? Math.max(...times) : null
+    }
+    const expiredIds = []
+    for (const p of prospects || []) {
+      const last = lastSentOf(p)
+      if (last && followupState(last, delayDays) === 'expired') expiredIds.push(p.id)
+    }
+    if (expiredIds.length) {
+      const fresh = (prospects || []).filter(p => !p.followup_expired_at && expiredIds.includes(p.id)).map(p => p.id)
+      if (fresh.length) {
+        const { error: expErr } = await supabase.from('prospects')
+          .update({ followup_expired_at: new Date().toISOString(), followup_expired_step: step })
+          .in('id', fresh).eq('status', fromStatus)
+        // Column missing (migration 014 not run yet): still never sent, just not recorded.
+        if (expErr) console.error('Hugo expiry mark error (migration 014 ?):', expErr.message)
+        else results.expired += fresh.length
+      }
+    }
+    const expiredSet = new Set(expiredIds)
+
     const alreadySent = await sentEmailSet(supabase, step)
     const seenThisRun = new Set()
 
     for (const prospect of prospects || []) {
       if (claudeDown || remainingToday <= 0) break
       if (Date.now() > deadline) { results.stoppedOnTimeBudget = true; break }
+      if (prospect.followup_expired_at || expiredSet.has(prospect.id)) continue // expired: never sent
       const sends = (prospect.outreach_emails || []).filter(s => s.status === 'sent').sort((a, b) => a.sequence_step - b.sequence_step)
       if (!sends.length) continue
-      const lastSend = sends[sends.length - 1]
-      if (new Date(lastSend.sent_at) > cutoff) continue // not due yet
+      if (followupState(lastSentOf(prospect), delayDays) !== 'due') continue // not due yet
 
       const email = normEmail(prospect.email)
       const { data: unsub } = await supabase.from('unsubscribes').select('email').eq('email', email).maybeSingle()
@@ -518,10 +547,11 @@ async function handleFollowup(req, res) {
   }
   if (remainingToday <= 0) results.dailyLimitReached = dailyLimit
   const total = results.followup1 + results.followup2
-  if (total || results.failed || results.skippedDuplicate) {
+  if (results.expired) results.expiredRule = `relances prévues depuis plus de ${FOLLOWUP_EXPIRY_DAYS} jours : non envoyées, marquées expirées`
+  if (total || results.failed || results.skippedDuplicate || results.expired) {
     await logActivity(supabase, {
       agent: 'hugo', kind: 'followup_run',
-      summary: `Relances : ${results.followup1} relance(s) n°1 et ${results.followup2} relance(s) n°2 envoyées, ${results.failed} échec(s), ${results.skippedDuplicate} doublon(s) évité(s)${recipients.length ? ` — ${recipients.slice(0, 15).join(', ')}${recipients.length > 15 ? '…' : ''}` : ''}`,
+      summary: `Relances : ${results.followup1} relance(s) n°1 et ${results.followup2} relance(s) n°2 envoyées, ${results.failed} échec(s), ${results.skippedDuplicate} doublon(s) évité(s), ${results.expired} expirée(s) non envoyée(s)${recipients.length ? ` — ${recipients.slice(0, 15).join(', ')}${recipients.length > 15 ? '…' : ''}` : ''}`,
       meta: { ...results, recipients }
     })
   }
@@ -538,7 +568,7 @@ const COLD_EMAIL_RULES = `Format imposé, valable pour tout l'email :
 - Dans l'ordre : le problème du prospect (une phrase), ce que nous résolvons (une phrase), le but du message (une phrase), puis UNE question courte et peu engageante en dernière phrase (ex. « Souhaitez-vous recevoir une estimation gratuite ? », « Est-ce un sujet pour vous cette année ? »)
 - Ton objectif, direct, professionnel : zéro bla-bla commercial, zéro jargon technique, zéro superlatif, zéro compliment, jamais « n'hésitez pas » ni « je me permets »
 - Tu parles au nom de l'entreprise (« nous », « Exadrone Enterprise »). Ne cite JAMAIS le prénom ni le nom du dirigeant (« Nordine » en particulier) ni aucun autre nom de personne, et ne signe pas : la signature est ajoutée automatiquement
-- Aucun prix, aucun numéro de téléphone, aucune information absente des données fournies
+- Aucun prix, aucun numéro de téléphone, aucune information absente des données fournies${pricing.vatApplies() ? '' : '\n- Ne parle jamais de TVA, de « HT » ni de « TTC »'}
 - Objet : moins de 50 caractères, concret, sans chiffre ni point d'exclamation
 - Français irréprochable (orthographe, grammaire, accents)
 

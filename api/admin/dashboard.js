@@ -607,7 +607,7 @@ async function handleQuotes(req, res, supabase) {
   if (error) return res.status(500).json({ error: error.message, hint: /custom_quotes/.test(error.message) ? 'Exécutez la migration 005 dans Supabase.' : undefined })
   await logActivity(supabase, {
     kind: 'quote_saved',
-    summary: `Devis ${row.number} enregistré — ${row.client || 'client ?'} — ${row.title || ''}${row.total_ht != null ? ` — ${Number(row.total_ht).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € HT / ${Number(row.total_ttc).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € TTC` : ''}`,
+    summary: `Devis ${row.number} enregistré — ${row.client || 'client ?'} — ${row.title || ''}${row.total_ht != null ? (require('../../lib/pricing').vatApplies() ? ` — ${Number(row.total_ht).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € HT / ${Number(row.total_ttc).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} € TTC` : ` — ${Number(row.total_ht).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`) : ''}`,
     meta: { id: data.id, number: row.number }
   })
   return res.status(200).json({ id: data.id })
@@ -620,12 +620,17 @@ function stripFigures(model) {
   return rest
 }
 
+// VAT wording for the devis AI, from lib/pricing.js VAT_MODE.
+const QUOTE_VAT_RULE = () => require('../../lib/pricing').vatApplies()
+  ? ', TVA 20 %. Un total cible peut être donné HT ou TTC (HT = TTC / 1,2 arrondi au centime).'
+  : ". Exadrone Enterprise est en franchise en base de TVA : aucune TVA, n'écris JAMAIS « HT », « TTC » ni « TVA » dans aucun champ ; le montant à payer est le total, et la mention « TVA non applicable, art. 293 B du CGI » est ajoutée automatiquement par l'application."
+
 const QUOTE_AI_SYSTEM = `Tu es l'assistant devis d'Exadrone Enterprise (nettoyage et traitement de toitures, façades et panneaux solaires par drone, clients : mairies et collectivités). Tu prépares des devis ultra-professionnels, au même niveau de détail, de ton et de structure que le devis de référence ci-dessous.
 
 Tu réponds UNIQUEMENT par un objet JSON valide (aucun texte autour, aucune balise markdown), avec exactement les mêmes clés que le devis de référence. Les champs texte peuvent contenir <strong>, <em> et <br>.
 
 Règles impératives :
-- Les prix, surfaces, remises et montants cibles donnés par Nordine sont contractuels : utilise-les exactement. Le total est calculé par l'application : somme(qty × pu) des lignes "mode":"price", moins remise.amountHT, TVA 20 %. Si Nordine fixe un total cible (HT ou TTC ; HT = TTC / 1,2 arrondi au centime), ajuste les forfaits ou la remise pour tomber EXACTEMENT dessus, en gardant des prix au m² cohérents et une remise réaliste (jamais une remise ridicule de quelques euros).
+- Les prix, surfaces, remises et montants cibles donnés par Nordine sont contractuels : utilise-les exactement. Le total est calculé par l'application : somme(qty × pu) des lignes "mode":"price", moins remise.amountHT${'${VAT_RULE}'} Si Nordine fixe un total cible, ajuste les forfaits ou la remise pour tomber EXACTEMENT dessus, en gardant des prix au m² cohérents et une remise réaliste (jamais une remise ridicule de quelques euros).
 - Lignes "mode" : "price" (facturée), "offert" ou "inclus" (affichées à 0 €, pu = 0). Structure habituelle : Lot 0 préparation (visite technique et préparation des vols offertes, balisage/protections facturé), un lot par bâtiment ou par passage, dernier lot finitions/réception/garantie (gouttières, repli et dossier inclus, réception & GARANTIE DE RÉSULTAT offerte).
 - La garantie de résultat est déjà rédigée par l'application : renseigne seulement garantie.objet (ex. « la toiture », « les toitures et les façades des deux bâtiments »), garantie.OBJ (ex. « TOITURE PROPRE »), garantie.mairie (nom de la commune) et garantie.limites (ce que le nettoyage ne peut pas corriger, adapté au bâtiment).
 - Produits ("products") : uniquement parmi "stopalg" (pré-traitement biosourcé des mousses/lichens/algues, toitures et façades), "decappierre" (taches de pollution sur pierre/façade, application manuelle), "protectguard" (hydrofuge/oléofuge, garantie fabricant 10 ans — seulement si un traitement hydrofuge est demandé), "antim48" (traitement préventif longue durée 1 à 3 ans). N'invente jamais d'autre propriété produit que celles connues (biosourcé 86 %, sans chlore, sans ammonium quaternaire, sans perturbateur endocrinien pour Stop'Alg ; etc.).
@@ -644,7 +649,7 @@ async function handleQuoteAi(req, res, supabase) {
   if (!brief || typeof brief !== 'string' || !brief.trim()) return res.status(400).json({ error: 'Décrivez le devis à préparer.' })
 
   const today = new Date().toISOString().slice(0, 10)
-  const system = QUOTE_AI_SYSTEM.replace('${TODAY}', today).replace('${EXAMPLE}', JSON.stringify(DEVIS_EXAMPLE))
+  const system = QUOTE_AI_SYSTEM.replace('${TODAY}', today).replace('${EXAMPLE}', JSON.stringify(DEVIS_EXAMPLE)).replace('${VAT_RULE}', QUOTE_VAT_RULE())
   const userContent = current
     ? `Voici le devis actuel (JSON) :
 ${JSON.stringify(stripFigures(current))}
@@ -967,6 +972,7 @@ async function roofToProspect(supabase, id, offer = 'toiture') {
 }
 
 // ── agent-health (« État des agents » panel) ───────────────────────────────────
+const { HUGO_DEFAULT_DAILY_LIMIT, FOLLOWUP_EXPIRY_DAYS, followupState } = require('../../lib/followups')
 // Read only. Last success / last error / model per agent (agent_health,
 // migration 014), the outage audit since the retirement of claude-sonnet-4-5
 // (2026-11-30) and what Chloé and Hugo would send once re-enabled.
@@ -1016,7 +1022,6 @@ async function handleAgentHealth(req, res, supabase) {
   const chloe = agentRows.find(a => a.slug === 'chloe') || {}
   const hugo = agentRows.find(a => a.slug === 'hugo') || {}
   const delayDays = hugo.config?.followup_delay_days ?? 4
-  const cutoff = Date.now() - delayDays * 86400000
   const queue = { chloe: {}, hugo: {} }
   try {
     const [{ count: pending }, unsub] = await Promise.all([
@@ -1027,25 +1032,33 @@ async function handleAgentHealth(req, res, supabase) {
     queue.chloe = { pending, dailyLimit: chloe.config?.daily_limit ?? 50, note: 'Chloé suit déjà sa limite quotidienne : la file en attente ne part jamais d\'un coup.' }
     for (const [status, step] of [['contacted', 1], ['followup1_sent', 2]]) {
       const rows = await pagedRows((c) => supabase.from('prospects').select(c).eq('status', status), 'id, email, company_name, outreach_emails(sent_at, status)')
-      let due = 0, unsubscribed = 0, oldest = null
+      let due = 0, unsubscribed = 0, expired = 0, oldest = null
       const sample = []
       for (const p of rows) {
         const sends = (p.outreach_emails || []).filter(e => e.status === 'sent').map(e => Date.parse(e.sent_at)).filter(Boolean)
         if (!sends.length) continue
         const last = Math.max(...sends)
-        if (last > cutoff) continue
+        const state = followupState(last, delayDays)
+        if (state === 'not_due') continue
         if (unsubSet.has(String(p.email || '').toLowerCase())) { unsubscribed++; continue }
+        // Scheduled more than 10 days ago: Hugo never sends it (marked expired).
+        if (state === 'expired') { expired++; continue }
         due++
         if (!oldest || last < oldest) oldest = last
         if (sample.length < 25) sample.push({ company: p.company_name, email: p.email, lastSent: new Date(last).toISOString() })
       }
-      queue.hugo[`relance${step}`] = { due, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
+      queue.hugo[`relance${step}`] = { due, expired, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
     }
-    const hugoLimit = hugo.config?.daily_limit ?? 60
+    const hugoLimit = hugo.config?.daily_limit ?? HUGO_DEFAULT_DAILY_LIMIT
     const totalDue = (queue.hugo.relance1?.due || 0) + (queue.hugo.relance2?.due || 0)
+    queue.hugo.totalExpired = (queue.hugo.relance1?.expired || 0) + (queue.hugo.relance2?.expired || 0)
+    queue.hugo.expiryDays = FOLLOWUP_EXPIRY_DAYS
     queue.hugo.dailyLimit = hugoLimit
     queue.hugo.totalDue = totalDue
     queue.hugo.daysToClear = Math.ceil(totalDue / Math.max(1, hugoLimit))
+    // Already marked expired by Hugo (column from migration 014; null if not run yet).
+    const marked = await supabase.from('prospects').select('id', { count: 'exact', head: true }).not('followup_expired_at', 'is', null)
+    queue.hugo.markedExpired = marked.error ? null : marked.count
   } catch (e) {
     queue.error = e.message
   }

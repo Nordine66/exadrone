@@ -3,12 +3,13 @@
 //   - Supabase is an in-memory fake (no read or write in production).
 //   - Every email path is replaced by a stub that throws if it is ever called.
 //   - RESEND_API_KEY / NOTIFICATION_EMAIL are removed from the environment.
-// Usage: ANTHROPIC_API_KEY=… node scripts/test-agents-dry-run.js [victoria|marco|chloe|hugo|failure]…
+// Usage: ANTHROPIC_API_KEY=… node scripts/test-agents-dry-run.js [victoria|marco|chloe|hugo|hugoExpired|failure]…
 const path = require('path')
 const root = path.join(__dirname, '..')
 delete process.env.RESEND_API_KEY
 delete process.env.NOTIFICATION_EMAIL
 process.env.CLAUDE_ALERTS = 'off'
+process.env.CRON_SECRET = 'dry'
 process.env.SUPABASE_URL = process.env.SUPABASE_URL_TEST || 'http://127.0.0.1:9' // never reached: fake client below
 process.env.SUPABASE_SERVICE_KEY = 'dry-run'
 
@@ -141,6 +142,31 @@ async function hugo() {
   return { ok: !!drafted && words(drafted.html) > 5, detail: drafted ? `Relance rédigée (${words(drafted.html.split('<table')[0])} mots), envoi bloqué par le stub ✔` : JSON.stringify(res.body) }
 }
 
+// Expiry: a relance scheduled 26 days ago (last email 30 days ago, delay 4) is
+// never drafted nor sent, only marked expired. No Claude call needed.
+async function hugoExpired() {
+  const old = new Date(Date.now() - 30 * 86400000).toISOString()
+  const before = sendAttempts.length
+  const writesBefore = writes.length
+  currentFake = fakeSupabase({
+    ...baseFixtures,
+    prospects: (st) => {
+      if (st.op === 'update') return [{ id: 'p-old' }]
+      const status = st.filters.find(f => f[1] === 'status')?.[2]
+      return status === 'contacted' ? [{ id: 'p-old', email: 'old@example.invalid', company_name: 'Mairie Ancienne', status: 'contacted', outreach_emails: [{ sequence_step: 0, sent_at: old, subject: 'Test', status: 'sent' }] }] : []
+    },
+    outreach_emails: [],
+    unsubscribes: []
+  })
+  const tasks = require(path.join(root, 'api/agents/tasks.js'))
+  const res = fakeRes()
+  await tasks({ method: 'POST', headers: { authorization: 'Bearer dry' }, query: { agent: 'followup' } }, res)
+  const marked = writes.slice(writesBefore).find(w => w.table === 'prospects' && w.op === 'update' && w.payload?.followup_expired_at)
+  const deleted = writes.slice(writesBefore).some(w => w.op === 'delete')
+  const sent = sendAttempts.length - before
+  return { ok: res.body?.expired === 1 && !!marked && !deleted && sent === 0, detail: `expirées : ${res.body?.expired}, marquage followup_expired_at : ${marked ? 'oui' : 'non'}, suppression : ${deleted ? 'OUI' : 'non'}, envoi tenté : ${sent}` }
+}
+
 // Failure path: wrong key → Victoria shows the phone fallback, nothing thrown.
 async function failure() {
   const key = process.env.ANTHROPIC_API_KEY
@@ -159,7 +185,7 @@ async function failure() {
   }
 }
 
-const ALL = { victoria, marco, chloe, hugo, failure }
+const ALL = { victoria, marco, chloe, hugo, hugoExpired, failure }
 ;(async () => {
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY manquante'); process.exit(2) }
   const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(ALL)

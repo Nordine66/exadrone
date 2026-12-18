@@ -56,7 +56,8 @@ function quoteEmailHtml({ name, quote }) {
   <p>${greeting}</p>
   <p>Merci pour votre demande — votre devis <strong>${quote.number}</strong> ${intro} est en pièce jointe, au format PDF.</p>
   <p style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;font-size:18px;font-weight:700">
-    Total TTC&nbsp;: ${pricing.formatCurrency(quote.totalTTC)}
+    ${pricing.vatApplies() ? 'Total TTC' : 'Total'}&nbsp;: ${pricing.formatCurrency(quote.totalTTC)}${pricing.vatApplies() ? '' : `
+    <span style="display:block;font-size:12px;font-weight:400;color:#64748b;margin-top:4px">${pricing.VAT_FRANCHISE_MENTION}</span>`}
     <span style="display:block;font-size:12px;font-weight:400;color:#64748b;margin-top:4px">Devis valable jusqu'au ${new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }).format(new Date(quote.validUntil))}</span>
   </p>
   <p>Pour confirmer l'intervention ou poser une question, il vous suffit de répondre directement à cet e-mail.</p>
@@ -111,6 +112,8 @@ module.exports = async (req, res) => {
     totalHT: q.totalHT,
     vat: q.vat,
     totalTTC: q.totalTTC,
+    total: q.total,
+    vatMode: q.vatMode,
     minimumApplied: q.minimumApplied
   }
 
@@ -173,14 +176,14 @@ module.exports = async (req, res) => {
       phone: trimmedPhone || null,
       project_type: quote.items.map((it) => it.serviceLabel).join(' + '),
       organization_type: null,
-      message: `Devis instantané ${quote.number} — ${linesSummary} — ${pricing.formatCurrency(quote.totalTTC)} TTC${trimmedPostalCode ? ` — CP ${trimmedPostalCode}` : ''}`,
+      message: `Devis instantané ${quote.number} — ${linesSummary} — ${pricing.formatCurrency(quote.totalTTC)}${pricing.vatApplies() ? ' TTC' : ''}${trimmedPostalCode ? ` — CP ${trimmedPostalCode}` : ''}`,
       source: 'devis_instantane',
       score: 'hot',
       status: 'new'
     })
     await logActivity(supabase, {
       agent: 'victoria', kind: 'web_quote',
-      summary: `Devis instantané ${quote.number} envoyé depuis le site à ${String(company).trim() || String(name).trim() || trimmedEmail || 'un visiteur'} — ${linesSummary} — ${pricing.formatCurrency(quote.totalTTC)} TTC`,
+      summary: `Devis instantané ${quote.number} envoyé depuis le site à ${String(company).trim() || String(name).trim() || trimmedEmail || 'un visiteur'} — ${linesSummary} — ${pricing.formatCurrency(quote.totalTTC)}${pricing.vatApplies() ? ' TTC' : ''}`,
       meta: { number: quote.number }
     })
   } catch (e) {
@@ -203,7 +206,7 @@ module.exports = async (req, res) => {
   <h2>Nouveau devis instantané</h2>
   <table style="border-collapse:collapse;width:100%">
     <tr><td style="padding:8px;border:1px solid #e2e8f0;color:#64748b;width:140px">Prestations</td><td style="padding:8px;border:1px solid #e2e8f0">${quote.items.map((it) => `${escapeHtml(it.serviceLabel)} — ${it.surface} m²`).join('<br>')}</td></tr>
-    ${[['Total TTC', pricing.formatCurrency(quote.totalTTC)], ['Nom', name], ['Société', company], ['Email', email], ['Téléphone', trimmedPhone], ['Code postal', postalCode]]
+    ${[[pricing.vatApplies() ? 'Total TTC' : 'Total', pricing.formatCurrency(quote.totalTTC)], ['Nom', name], ['Société', company], ['Email', email], ['Téléphone', trimmedPhone], ['Code postal', postalCode]]
       .map(([k, v]) => `<tr><td style="padding:8px;border:1px solid #e2e8f0;color:#64748b;width:140px">${k}</td><td style="padding:8px;border:1px solid #e2e8f0">${escapeHtml(v) || '—'}</td></tr>`).join('')}
   </table>
 </div>`,

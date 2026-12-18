@@ -1172,7 +1172,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ${preselectIds.includes(s.id) ? '<span class="devis-service__badge">Recommandé</span>' : s.id === cheapest.id ? '<span class="devis-service__badge">Meilleur prix</span>' : ''}
           <span class="devis-service__label">${escapeHtml(s.label)}</span>
           <span class="devis-service__detail">${escapeHtml(s.detail)}</span>
-          <span class="devis-service__price">${s.tiers ? `dès <strong>${fmtRate(pricing.fromPriceHT(s))}</strong> HT/m² <small class="devis-service__tier">dès ${fmtSurfaceNum(s.tiers[s.tiers.length - 1].from)}&nbsp;m² · tarif dégressif</small>` : `<strong>${fmtRate(s.priceHT)}</strong> HT/m²`}</span>
+          <span class="devis-service__price">${s.tiers ? `dès <strong>${fmtRate(pricing.fromPriceHT(s))}</strong>${pricing.htSuffix()}/m² <small class="devis-service__tier">dès ${fmtSurfaceNum(s.tiers[s.tiers.length - 1].from)}&nbsp;m² · tarif dégressif</small>` : `<strong>${fmtRate(s.priceHT)}</strong>${pricing.htSuffix()}/m²`}</span>
         </button>
       `).join('');
       servicesWrap.querySelectorAll('.devis-service').forEach((btn) => {
@@ -1206,7 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="devis-surface-line" data-service="${id}">
             <div class="devis-surface-line__head">
               <span class="devis-surface-line__label">${escapeHtml(s.label)}</span>
-              <span class="devis-surface-line__rate"${s.tiers ? ` title="Tarif dégressif HT/m² : ${escapeHtml(pricing.describeTiers(s))}"` : ''}>${s.tiers ? `dégressif, dès ${fmtRate(pricing.fromPriceHT(s))} HT/m²` : `${fmtRate(s.priceHT)} HT/m²`}</span>
+              <span class="devis-surface-line__rate"${s.tiers ? ` title="Tarif dégressif${pricing.htSuffix()}/m² : ${escapeHtml(pricing.describeTiers(s))}"` : ''}>${s.tiers ? `dégressif, dès ${fmtRate(pricing.fromPriceHT(s))}${pricing.htSuffix()}/m²` : `${fmtRate(s.priceHT)}${pricing.htSuffix()}/m²`}</span>
             </div>
             <div class="devis-surface-input">
               <input type="text" inputmode="decimal" placeholder="0" data-surface-for="${id}" aria-label="Surface pour ${escapeHtml(s.label)}">
@@ -1263,9 +1263,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }).join('');
       quotePreview.innerHTML = `
         ${lineRows}
-        <div class="devis-quote-row"><span>Total HT</span><span class="devis-mask">••••&nbsp;€</span></div>
+        ${pricing.vatApplies() ? `<div class="devis-quote-row"><span>Total HT</span><span class="devis-mask">••••&nbsp;€</span></div>
         <div class="devis-quote-row"><span>TVA 20&nbsp;%</span><span class="devis-mask">••••&nbsp;€</span></div>
-        <div class="devis-quote-row devis-quote-row--total"><span>Total TTC</span><span class="devis-mask">••••&nbsp;€</span></div>
+        <div class="devis-quote-row devis-quote-row--total"><span>Total TTC</span><span class="devis-mask">••••&nbsp;€</span></div>` : `<div class="devis-quote-row devis-quote-row--total"><span>Total</span><span class="devis-mask">••••&nbsp;€</span></div>`}
         <div class="devis-quote-lock">🎉 Votre devis chiffré est prêt ! Indiquez où l'envoyer pour le débloquer instantanément.</div>
       `;
     }
@@ -1421,14 +1421,18 @@ document.addEventListener('DOMContentLoaded', () => {
           <p class="devis-result-meta">Devis n° <strong>${q.number}</strong> · ${dateFmt.format(new Date(q.date))} · valable <strong>${pricing.config.quoteValidityDays}&nbsp;jours</strong></p>
           <div class="devis-result-rows">${lineRows}
           </div>
-          <div class="devis-result-total">
+          ${pricing.vatApplies() ? `<div class="devis-result-total">
             <span>Total HT</span>
             <strong>${fmtEur(q.totalHT)}</strong>
           </div>
           <div class="devis-result-rows">
             <div class="devis-result-row"><span>TVA 20&nbsp;%</span><span>${fmtEur(q.vat)}</span></div>
             <div class="devis-result-row devis-result-row--ttc"><span>Total TTC</span><strong>${fmtEur(q.totalTTC)}</strong></div>
+          </div>` : `<div class="devis-result-total">
+            <span>Total</span>
+            <strong>${fmtEur(q.totalHT)}</strong>
           </div>
+          <p class="devis-result-note">${pricing.VAT_FRANCHISE_MENTION}</p>`}
           ${q.minimumApplied ? `<p class="devis-result-note">Forfait minimum de commande appliqué : <strong>${fmtEur(pricing.config.minimumOrderHT)}</strong></p>` : ''}
           <p class="devis-result-included">Inclus : intervention par télépilote certifié, rapport photo avant/après.</p>
           <p class="devis-result-status">${statusHtml}</p>
@@ -1609,7 +1613,7 @@ document.addEventListener('DOMContentLoaded', () => {
         doc.setTextColor(255, 255, 255);
         doc.text('PRESTATION', marginX + 3, tableY + 5.5);
         doc.text('SURFACE', colSurfaceX, tableY + 5.5, { align: 'right' });
-        doc.text('PRIX UNIT. HT', colUnitX, tableY + 5.5, { align: 'right' });
+        doc.text(window.ExadronePricing.vatApplies() ? 'PRIX UNIT. HT' : 'PRIX UNIT.', colUnitX, tableY + 5.5, { align: 'right' });
         doc.text('MONTANT', colTotalRight - 3, tableY + 5.5, { align: 'right' });
 
         // Detail sub-line only fits — and only matters — with a single
@@ -1655,7 +1659,7 @@ document.addEventListener('DOMContentLoaded', () => {
           doc.setFont('helvetica', 'italic');
           doc.setFontSize(8);
           doc.setTextColor(...PDF_GRAY);
-          doc.text(`Un forfait minimum de commande de ${fmtMoney(q.totalHT)} HT s'applique à cette commande.`, marginX, y, { maxWidth: contentW });
+          doc.text(`Un forfait minimum de commande de ${fmtMoney(q.totalHT)}${window.ExadronePricing.htSuffix()} s'applique à cette commande.`, marginX, y, { maxWidth: contentW });
           y += 7;
         }
 
@@ -1665,23 +1669,34 @@ document.addEventListener('DOMContentLoaded', () => {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
         doc.setTextColor(...PDF_GRAY);
-        doc.text('Total HT', sumLabelX, y);
-        doc.setTextColor(...PDF_DARK);
-        doc.text(fmtMoney(q.totalHT), colTotalRight, y, { align: 'right' });
-        y += 6;
-        doc.setTextColor(...PDF_GRAY);
-        doc.text('TVA (20 %)', sumLabelX, y);
-        doc.setTextColor(...PDF_DARK);
-        doc.text(fmtMoney(q.vat), colTotalRight, y, { align: 'right' });
-        y += 3;
+        const vatOn = window.ExadronePricing.vatApplies();
+        if (vatOn) {
+          doc.text('Total HT', sumLabelX, y);
+          doc.setTextColor(...PDF_DARK);
+          doc.text(fmtMoney(q.totalHT), colTotalRight, y, { align: 'right' });
+          y += 6;
+          doc.setTextColor(...PDF_GRAY);
+          doc.text('TVA (20 %)', sumLabelX, y);
+          doc.setTextColor(...PDF_DARK);
+          doc.text(fmtMoney(q.vat), colTotalRight, y, { align: 'right' });
+          y += 3;
+        }
         doc.setDrawColor(...PDF_BORDER);
         doc.line(sumLabelX, y, colTotalRight, y);
         y += 7;
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(13);
         doc.setTextColor(...PDF_BLUE);
-        doc.text('Total TTC', sumLabelX, y);
-        doc.text(fmtMoney(q.totalTTC), colTotalRight, y, { align: 'right' });
+        doc.text(vatOn ? 'Total TTC' : 'Total', sumLabelX, y);
+        doc.text(fmtMoney(vatOn ? q.totalTTC : q.totalHT), colTotalRight, y, { align: 'right' });
+        if (!vatOn) {
+          // Franchise en base de TVA: legal mention under the single total.
+          y += 5;
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(8);
+          doc.setTextColor(...PDF_GRAY);
+          doc.text(window.ExadronePricing.VAT_FRANCHISE_MENTION, colTotalRight, y, { align: 'right' });
+        }
 
         /* ---- Payment terms (blue box, left) / signature (right) ---- */
         const boxY = y + 12;
@@ -1840,6 +1855,31 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   trackPageview();
 
+  /* ---------- VAT_MODE on static price pages (lib/pricing.js) ----------
+     Pages are written for the default 'franchise' mode (one price, no VAT).
+     If VAT_MODE is switched to 'normal', the marked tables get back their
+     HT / TTC columns and the marked notes say « Prix HT, TVA 20 % en sus. » */
+  (function applyVatMode() {
+    const P = window.ExadronePricing;
+    if (!P || !P.vatApplies()) return;
+    document.querySelectorAll('[data-vat-note]').forEach((el) => { el.textContent = P.vatSentence(); });
+    const parseEur = (t) => parseFloat(String(t).replace(/[^\d,]/g, '').replace(',', '.'));
+    document.querySelectorAll('table[data-vat-table]').forEach((table) => {
+      const head = table.querySelector('thead tr');
+      if (!head || head.children.length !== 3) return;
+      head.children[1].textContent = 'Prix HT/m²';
+      head.children[2].textContent = 'Total HT';
+      head.insertAdjacentHTML('beforeend', '<th>Total TTC</th>');
+      table.querySelectorAll('tbody tr').forEach((row) => {
+        const ht = parseEur(row.children[2] && row.children[2].textContent);
+        if (!isFinite(ht)) return;
+        const td = document.createElement('td');
+        td.textContent = P.formatCurrency(Math.round(ht * (1 + P.config.vatRate) * 100) / 100);
+        row.appendChild(td);
+      });
+    });
+  })();
+
   /* ---------- Contact page: prefill from instant-estimate handoff ---------- */
   const prefillNote = document.getElementById('prefillNote');
   if (prefillNote) {
@@ -1853,11 +1893,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (area > 0) {
       const fmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
       const serviceLine = service ? `Service : ${service} — ` : '';
+      const vatOn = !!(window.ExadronePricing && window.ExadronePricing.vatApplies());
       const message = document.querySelector('#briefForm textarea[name="message"]');
       if (message) {
-        message.value = `${serviceLine}Surface estimée : ${fmt.format(area)} m² — Prix TTC estimé : ${fmt.format(ttc)} €. Merci de m'envoyer une proposition PDF détaillée.`;
+        message.value = `${serviceLine}Surface estimée : ${fmt.format(area)} m² — Prix${vatOn ? ' TTC' : ''} estimé : ${fmt.format(ttc)} €. Merci de m'envoyer une proposition PDF détaillée.`;
       }
-      prefillNote.textContent = `Pré-rempli à partir de votre estimation instantanée : ${service ? service + ' · ' : ''}${fmt.format(area)} m² · ${fmt.format(ttc)} € TTC`;
+      prefillNote.textContent = `Pré-rempli à partir de votre estimation instantanée : ${service ? service + ' · ' : ''}${fmt.format(area)} m² · ${fmt.format(ttc)} €${vatOn ? ' TTC' : ''}`;
       prefillNote.classList.add('is-visible');
     }
   }
