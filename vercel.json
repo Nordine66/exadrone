@@ -79,6 +79,11 @@
     { "source": "/blog/index.html", "destination": "/blog", "permanent": true },
     { "source": "/tarifs.html", "destination": "/tarifs", "permanent": true },
     { "source": "/faq.html", "destination": "/faq", "permanent": true },
+    { "source": "/nettoyage-bardage.html", "destination": "/nettoyage-bardage", "permanent": true },
+    { "source": "/inspection-toiture.html", "destination": "/inspection-toiture", "permanent": true },
+    { "source": "/cartographie-drone.html", "destination": "/cartographie-drone", "permanent": true },
+    { "source": "/nettoyage-drone-perpignan.html", "destination": "/nettoyage-drone-perpignan", "permanent": true },
+    { "source": "/nettoyage-drone-paris.html", "destination": "/nettoyage-drone-paris", "permanent": true },
     { "source": "/blog/bardage-par-drone", "destination": "/blog/bardage-par-drone.html", "permanent": true },
     { "source": "/blog/cahier-des-charges-marche-public-nettoyage-facade-drone", "destination": "/blog/cahier-des-charges-marche-public-nettoyage-facade-drone.html", "permanent": true },
     { "source": "/blog/cartographie-par-drone-batiment", "destination": "/blog/cartographie-par-drone-batiment.html", "permanent": true },
@@ -128,6 +133,26 @@
     {
       "source": "/faq",
       "destination": "/faq.html"
+    },
+    {
+      "source": "/nettoyage-bardage",
+      "destination": "/nettoyage-bardage.html"
+    },
+    {
+      "source": "/inspection-toiture",
+      "destination": "/inspection-toiture.html"
+    },
+    {
+      "source": "/cartographie-drone",
+      "destination": "/cartographie-drone.html"
+    },
+    {
+      "source": "/nettoyage-drone-perpignan",
+      "destination": "/nettoyage-drone-perpignan.html"
+    },
+    {
+      "source": "/nettoyage-drone-paris",
+      "destination": "/nettoyage-drone-paris.html"
     },
     {
       "source": "/sitemap.xml",

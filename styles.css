@@ -4176,3 +4176,18 @@ body:has(#cookieBanner.is-visible) .whatsapp-fab { bottom: 104px; }
   border: 1px solid var(--line-strong);
   background: var(--slate-glass-strong);
 }
+
+/* ============================================================
+   SERVICE / LOCAL PAGES — additions (Dec 2026)
+   ============================================================ */
+.landing-body ol { margin: 0 0 18px; padding-left: 1.4em; display: flex; flex-direction: column; gap: 9px; }
+.landing-body ol li { padding-left: 4px; }
+.landing-body ol li::before { content: none; }
+.landing-body h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.15rem; color: var(--paper); margin: 22px 0 8px; }
+.landing-figure { margin: 8px 0 24px; }
+.landing-figure img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.landing-figure figcaption { color: var(--steel); font-size: 0.9rem; margin-top: 8px; }
+/* Placeholder Nordine must fill before the page goes live
+   (scripts/check-a-completer.js blocks a deploy while any remain). */
+mark.a-completer { background: #fff3b0; color: #6b4e00; padding: 1px 4px; border-radius: 3px; font-weight: 600; }
+.article-service-link { border-left: 3px solid var(--signal); padding: 10px 0 10px 16px; margin: 18px 0 22px; }
