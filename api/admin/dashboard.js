@@ -966,6 +966,7 @@ async function roofToProspect(supabase, id, offer = 'toiture') {
 }
 
 // ── agent-health (« État des agents » panel) ───────────────────────────────────
+const { HUGO_DEFAULT_DAILY_LIMIT, FOLLOWUP_EXPIRY_DAYS, followupState } = require('../../lib/followups')
 // Read only. Last success / last error / model per agent (agent_health,
 // migration 014), the outage audit since the retirement of claude-sonnet-4-5
 // (2026-11-30) and what Chloé and Hugo would send once re-enabled.
@@ -1015,7 +1016,6 @@ async function handleAgentHealth(req, res, supabase) {
   const chloe = agentRows.find(a => a.slug === 'chloe') || {}
   const hugo = agentRows.find(a => a.slug === 'hugo') || {}
   const delayDays = hugo.config?.followup_delay_days ?? 4
-  const cutoff = Date.now() - delayDays * 86400000
   const queue = { chloe: {}, hugo: {} }
   try {
     const [{ count: pending }, unsub] = await Promise.all([
@@ -1026,25 +1026,33 @@ async function handleAgentHealth(req, res, supabase) {
     queue.chloe = { pending, dailyLimit: chloe.config?.daily_limit ?? 50, note: 'Chloé suit déjà sa limite quotidienne : la file en attente ne part jamais d\'un coup.' }
     for (const [status, step] of [['contacted', 1], ['followup1_sent', 2]]) {
       const rows = await pagedRows((c) => supabase.from('prospects').select(c).eq('status', status), 'id, email, company_name, outreach_emails(sent_at, status)')
-      let due = 0, unsubscribed = 0, oldest = null
+      let due = 0, unsubscribed = 0, expired = 0, oldest = null
       const sample = []
       for (const p of rows) {
         const sends = (p.outreach_emails || []).filter(e => e.status === 'sent').map(e => Date.parse(e.sent_at)).filter(Boolean)
         if (!sends.length) continue
         const last = Math.max(...sends)
-        if (last > cutoff) continue
+        const state = followupState(last, delayDays)
+        if (state === 'not_due') continue
         if (unsubSet.has(String(p.email || '').toLowerCase())) { unsubscribed++; continue }
+        // Scheduled more than 10 days ago: Hugo never sends it (marked expired).
+        if (state === 'expired') { expired++; continue }
         due++
         if (!oldest || last < oldest) oldest = last
         if (sample.length < 25) sample.push({ company: p.company_name, email: p.email, lastSent: new Date(last).toISOString() })
       }
-      queue.hugo[`relance${step}`] = { due, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
+      queue.hugo[`relance${step}`] = { due, expired, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
     }
-    const hugoLimit = hugo.config?.daily_limit ?? 60
+    const hugoLimit = hugo.config?.daily_limit ?? HUGO_DEFAULT_DAILY_LIMIT
     const totalDue = (queue.hugo.relance1?.due || 0) + (queue.hugo.relance2?.due || 0)
+    queue.hugo.totalExpired = (queue.hugo.relance1?.expired || 0) + (queue.hugo.relance2?.expired || 0)
+    queue.hugo.expiryDays = FOLLOWUP_EXPIRY_DAYS
     queue.hugo.dailyLimit = hugoLimit
     queue.hugo.totalDue = totalDue
     queue.hugo.daysToClear = Math.ceil(totalDue / Math.max(1, hugoLimit))
+    // Already marked expired by Hugo (column from migration 014; null if not run yet).
+    const marked = await supabase.from('prospects').select('id', { count: 'exact', head: true }).not('followup_expired_at', 'is', null)
+    queue.hugo.markedExpired = marked.error ? null : marked.count
   } catch (e) {
     queue.error = e.message
   }

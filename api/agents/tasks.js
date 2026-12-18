@@ -358,8 +358,8 @@ ${step === 1
 ${FOLLOWUP_RULES}`
 }
 
-// Relances per day when agents.config.daily_limit isn't set for Hugo.
-const HUGO_DEFAULT_DAILY_LIMIT = 60
+// Daily cap (30 by default) and the 10-day expiry rule live in lib/followups.js.
+const { HUGO_DEFAULT_DAILY_LIMIT, FOLLOWUP_EXPIRY_DAYS, followupState } = require('../../lib/followups')
 // Hugo writes one relance at a time: stop taking new ones before Vercel's
 // 300 s limit cuts the function (what's left goes out on the next run).
 const FOLLOWUP_TIME_BUDGET_MS = 230 * 1000
@@ -374,7 +374,6 @@ async function handleFollowup(req, res) {
   if (autoSendOff(req, settings)) return res.status(200).json({ followup1: 0, followup2: 0, reason: 'Envois automatiques désactivés' })
 
   const delayDays = agent?.config?.followup_delay_days ?? 4
-  const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000)
   // Daily cap on relances (none before): after an outage every overdue relance
   // would otherwise leave in one morning. agents.config.daily_limit for Hugo
   // overrides it; the dashboard preview shows what is waiting.
@@ -385,7 +384,7 @@ async function handleFollowup(req, res) {
   let remainingToday = Math.max(0, dailyLimit - (sentTodayHugo || 0))
   let claudeDown = null
 
-  const results = { followup1: 0, followup2: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0 }
+  const results = { followup1: 0, followup2: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0, expired: 0 }
   const recipients = []
 
   const steps = [
@@ -402,16 +401,41 @@ async function handleFollowup(req, res) {
 
     if (error) { console.error('Hugo fetch error:', error); continue }
 
+    // Relances scheduled more than FOLLOWUP_EXPIRY_DAYS ago are never sent
+    // (after an outage they would arrive weeks late): mark them expired, keep
+    // the rows. Done for the whole list before the daily cap can stop the loop.
+    const lastSentOf = (p) => {
+      const times = (p.outreach_emails || []).filter(s => s.status === 'sent').map(s => Date.parse(s.sent_at)).filter(Boolean)
+      return times.length ? Math.max(...times) : null
+    }
+    const expiredIds = []
+    for (const p of prospects || []) {
+      const last = lastSentOf(p)
+      if (last && followupState(last, delayDays) === 'expired') expiredIds.push(p.id)
+    }
+    if (expiredIds.length) {
+      const fresh = (prospects || []).filter(p => !p.followup_expired_at && expiredIds.includes(p.id)).map(p => p.id)
+      if (fresh.length) {
+        const { error: expErr } = await supabase.from('prospects')
+          .update({ followup_expired_at: new Date().toISOString(), followup_expired_step: step })
+          .in('id', fresh).eq('status', fromStatus)
+        // Column missing (migration 014 not run yet): still never sent, just not recorded.
+        if (expErr) console.error('Hugo expiry mark error (migration 014 ?):', expErr.message)
+        else results.expired += fresh.length
+      }
+    }
+    const expiredSet = new Set(expiredIds)
+
     const alreadySent = await sentEmailSet(supabase, step)
     const seenThisRun = new Set()
 
     for (const prospect of prospects || []) {
       if (claudeDown || remainingToday <= 0) break
       if (Date.now() > deadline) { results.stoppedOnTimeBudget = true; break }
+      if (prospect.followup_expired_at || expiredSet.has(prospect.id)) continue // expired: never sent
       const sends = (prospect.outreach_emails || []).filter(s => s.status === 'sent').sort((a, b) => a.sequence_step - b.sequence_step)
       if (!sends.length) continue
-      const lastSend = sends[sends.length - 1]
-      if (new Date(lastSend.sent_at) > cutoff) continue // not due yet
+      if (followupState(lastSentOf(prospect), delayDays) !== 'due') continue // not due yet
 
       const email = normEmail(prospect.email)
       const { data: unsub } = await supabase.from('unsubscribes').select('email').eq('email', email).maybeSingle()
@@ -509,10 +533,11 @@ async function handleFollowup(req, res) {
   }
   if (remainingToday <= 0) results.dailyLimitReached = dailyLimit
   const total = results.followup1 + results.followup2
-  if (total || results.failed || results.skippedDuplicate) {
+  if (results.expired) results.expiredRule = `relances prévues depuis plus de ${FOLLOWUP_EXPIRY_DAYS} jours : non envoyées, marquées expirées`
+  if (total || results.failed || results.skippedDuplicate || results.expired) {
     await logActivity(supabase, {
       agent: 'hugo', kind: 'followup_run',
-      summary: `Relances : ${results.followup1} relance(s) n°1 et ${results.followup2} relance(s) n°2 envoyées, ${results.failed} échec(s), ${results.skippedDuplicate} doublon(s) évité(s)${recipients.length ? ` — ${recipients.slice(0, 15).join(', ')}${recipients.length > 15 ? '…' : ''}` : ''}`,
+      summary: `Relances : ${results.followup1} relance(s) n°1 et ${results.followup2} relance(s) n°2 envoyées, ${results.failed} échec(s), ${results.skippedDuplicate} doublon(s) évité(s), ${results.expired} expirée(s) non envoyée(s)${recipients.length ? ` — ${recipients.slice(0, 15).join(', ')}${recipients.length > 15 ? '…' : ''}` : ''}`,
       meta: { ...results, recipients }
     })
   }
