@@ -4,6 +4,9 @@
 // (resource=quotes). Depends on the dashboard's global API() and esc().
 (function () {
   const T = window.DevisTemplate
+  // " HT" / " TTC" labels only when VAT applies (lib/pricing.js VAT_MODE = 'normal').
+  const HT = () => (T.VAT_ON() ? ' HT' : '')
+  const TTC = () => (T.VAT_ON() ? ' TTC' : '')
   const root = document.getElementById('tab-devis')
   if (!root || !T) return
 
@@ -116,7 +119,7 @@
             <div class="dv-line-nums">
               <label>Unité<input data-lot="${li}" data-line="${k}" data-f="unit" value="${esc(l.unit || '')}"></label>
               <label>Qté<input data-lot="${li}" data-line="${k}" data-f="qty" type="number" step="any" value="${l.qty ?? ''}"></label>
-              <label>P.U. HT<input data-lot="${li}" data-line="${k}" data-f="pu" type="number" step="any" value="${l.pu ?? ''}"></label>
+              <label>P.U.${HT()}<input data-lot="${li}" data-line="${k}" data-f="pu" type="number" step="any" value="${l.pu ?? ''}"></label>
               <label>Type<select data-lot="${li}" data-line="${k}" data-f="mode">${['price', 'offert', 'inclus'].map(m => `<option value="${m}"${l.mode === m ? ' selected' : ''}>${{ price: 'Facturé', offert: 'Offert', inclus: 'Inclus' }[m]}</option>`).join('')}</select></label>
               <span class="dv-line-total">${l.mode === 'price' ? T.money((Number(l.qty) || 0) * (Number(l.pu) || 0)) : (l.mode === 'inclus' ? 'Inclus' : 'Offert')}</span>
               <button class="row-btn" data-act="del-line" data-lot="${li}" data-line="${k}" title="Supprimer la ligne">✕</button>
@@ -139,7 +142,7 @@
     return (state.data.figures || []).map((f, i) => `
       <div class="dv-sub">
         <div class="dv-lot-head"><input data-fig="${i}" data-f="title" value="${esc(f.title || '')}" placeholder="Titre du bloc (ex. Bâtiment A — Salle polyvalente)"><button class="row-btn" data-act="del-fig" data-i="${i}">✕</button></div>
-        <textarea data-fig="${i}" data-f="chips" rows="2" placeholder="Bandeau, une ligne par info (ex. Toiture <b>820 m²</b> × 5,90 € = <b>4 838,00 € HT</b>)">${esc(lines(f.chips))}</textarea>
+        <textarea data-fig="${i}" data-f="chips" rows="2" placeholder="Bandeau, une ligne par info (ex. Toiture <b>820 m²</b> × 5,90 € = <b>4 838,00 €${HT()}</b>)">${esc(lines(f.chips))}</textarea>
         <div class="dv-imgs">${[0, 1, 2].map(k => { const img = (f.images || [])[k] || {}; return `
           <div class="dv-img">
             ${img.src ? `<img src="${img.src}" alt="">` : '<div class="dv-img-empty">Image ' + (k + 1) + '</div>'}
@@ -181,8 +184,8 @@
         ${lotsHtml()}
         <div class="dv-grid" style="margin-top:12px">
           <label class="dv-field"><span>Remise (libellé)</span><input id="dv-remise-label" value="${esc(d.remise?.label || '')}" placeholder="Remise commerciale « Collectivité »"></label>
-          <label class="dv-field"><span>Remise (montant HT)</span><input id="dv-remise-amount" type="number" step="any" value="${d.remise?.amountHT ?? ''}"></label>
-          <label class="dv-field"><span>Total TTC visé (facultatif)</span><input id="dv-target-ttc" type="number" step="any" placeholder="ex. 4400"></label>
+          <label class="dv-field"><span>Remise (montant${HT()})</span><input id="dv-remise-amount" type="number" step="any" value="${d.remise?.amountHT ?? ''}"></label>
+          <label class="dv-field"><span>Total${TTC()} visé (facultatif)</span><input id="dv-target-ttc" type="number" step="any" placeholder="ex. 4400"></label>
           <label class="dv-field"><span>&nbsp;</span><button class="toggle-btn" id="dv-fit-remise" type="button">Ajuster la remise sur ce total</button></label>
           ${input('Note sous le récapitulatif', 'totalsNote', { wide: true })}
         </div>`, true) +
@@ -230,7 +233,7 @@
       if (field) field.value = d.number
     }
     const t = T.computeTotals(d)
-    document.getElementById('dv-totals').innerHTML = `<span>Avant remise <b>${T.money(t.beforeDiscount)}</b></span>${t.discount ? `<span>Remise <b>−${T.money(t.discount)}</b> (${(t.discount / t.beforeDiscount * 100).toFixed(1).replace('.', ',')} %)</span>` : ''}<span>Total HT <b>${T.money(t.ht)}</b></span><span>TTC <b>${T.money(t.ttc)}</b></span>`
+    document.getElementById('dv-totals').innerHTML = `<span>Avant remise <b>${T.money(t.beforeDiscount)}</b></span>${t.discount ? `<span>Remise <b>−${T.money(t.discount)}</b> (${(t.discount / t.beforeDiscount * 100).toFixed(1).replace('.', ',')} %)</span>` : ''}${T.VAT_ON() ? `<span>Total HT <b>${T.money(t.ht)}</b></span><span>TTC <b>${T.money(t.ttc)}</b></span>` : `<span>Total <b>${T.money(t.ht)}</b></span><span>${esc(T.VAT_MENTION)}</span>`}`
     const scrollY = frame.contentWindow?.scrollY || 0
     frame.srcdoc = T.render(d, { assetBase: location.origin })
     frame.onload = () => { try { frame.contentWindow.scrollTo(0, scrollY) } catch (e) {} }
@@ -318,15 +321,16 @@
   editor.addEventListener('click', (e) => {
     if (e.target.id === 'dv-fit-remise') {
       const target = Number(document.getElementById('dv-target-ttc').value)
-      if (!(target > 0)) return setStatus('Indiquez le total TTC visé.', 'error')
+      if (!(target > 0)) return setStatus(`Indiquez le total${TTC()} visé.`, 'error')
       const t = T.computeTotals({ ...state.data, remise: null })
-      const targetHT = Math.round(target / (1 + (state.data.tvaRate ?? 20) / 100) * 100) / 100
+      const rate = T.VAT_ON() ? (state.data.tvaRate ?? 20) : 0 // franchise: the target is the amount itself
+      const targetHT = Math.round(target / (1 + rate / 100) * 100) / 100
       const discount = Math.round((t.beforeDiscount - targetHT) * 100) / 100
-      if (discount < 0) return setStatus(`Le total avant remise (${T.money(t.beforeDiscount)} HT) est déjà sous la cible : augmentez les prix plutôt.`, 'error')
+      if (discount < 0) return setStatus(`Le total avant remise (${T.money(t.beforeDiscount)}${HT()}) est déjà sous la cible : augmentez les prix plutôt.`, 'error')
       state.data.remise = discount > 0 ? { label: document.getElementById('dv-remise-label').value || 'Remise commerciale « Collectivité »', amountHT: discount } : null
       renderEditorKeep()
       touch()
-      setStatus(`Remise ajustée : ${T.money(discount)} HT → ${T.money(target)} TTC.`, 'ok')
+      setStatus(`Remise ajustée : ${T.money(discount)}${HT()} → ${T.money(target)}${TTC()}.`, 'ok')
     }
     const aiBtn = e.target.closest('#dv-ai-new, #dv-ai-edit')
     if (aiBtn) runAi(aiBtn.id === 'dv-ai-edit')
@@ -433,7 +437,7 @@
     if (!data.quotes.length) { body.innerHTML = '<div class="empty-state">Aucun devis enregistré pour le moment.</div>'; return }
     body.innerHTML = `<table><thead><tr><th>N°</th><th>Client</th><th>Total</th><th>Modifié</th><th></th></tr></thead><tbody>${data.quotes.map(q => `
       <tr><td class="td-date">${esc(q.number)}</td><td><div class="td-company">${esc(q.client || '—')}</div><div class="td-muted">${esc((q.title || '').slice(0, 80))}</div></td>
-      <td class="td-date">${q.total_ht != null ? T.money(q.total_ht) + ' HT<br>' + T.money(q.total_ttc) + ' TTC' : '—'}</td><td class="td-date">${fmtDate(q.updated_at)}</td>
+      <td class="td-date">${q.total_ht != null ? (T.VAT_ON() ? T.money(q.total_ht) + ' HT<br>' + T.money(q.total_ttc) + ' TTC' : T.money(q.total_ht)) : '—'}</td><td class="td-date">${fmtDate(q.updated_at)}</td>
       <td style="white-space:nowrap"><button class="row-btn" data-open="${q.id}">Ouvrir</button> <button class="row-btn" data-dup="${q.id}">Dupliquer</button> <button class="row-btn" data-del="${q.id}">✕</button></td></tr>`).join('')}</tbody></table>`
   }
 

@@ -225,6 +225,13 @@
     return `${wordsFr(euros)} euro${euros > 1 ? 's' : ''}${cents ? ` et ${wordsFr(cents)} centime${cents > 1 ? 's' : ''}` : ''}`
   }
 
+  // ── VAT mode (lib/pricing.js VAT_MODE, loaded by admin/index.html) ─────────────
+  // 'franchise' (default, also if pricing.js failed to load): no VAT line, no
+  // HT/TTC, one total and the mention « TVA non applicable, art. 293 B du CGI ».
+  const VAT_ON = () => !!(window.ExadronePricing && window.ExadronePricing.vatApplies())
+  const VAT_MENTION = (window.ExadronePricing && window.ExadronePricing.VAT_FRANCHISE_MENTION) || 'TVA non applicable, art. 293 B du CGI'
+  const HT = () => (VAT_ON() ? ' HT' : '')
+
   // ── Totals ────────────────────────────────────────────────────────────────────
   function lineTotal(line) { return line.mode === 'price' ? round2(Number(line.qty || 0) * Number(line.pu || 0)) : 0 }
   function computeTotals(d) {
@@ -232,14 +239,14 @@
     const beforeDiscount = round2(lots.reduce((a, b) => a + b, 0))
     const discount = d.remise && Number(d.remise.amountHT) > 0 ? round2(d.remise.amountHT) : 0
     const ht = round2(beforeDiscount - discount)
-    const rate = d.tvaRate ?? 20
+    const rate = VAT_ON() ? (d.tvaRate ?? 20) : 0
     const tva = round2(ht * rate / 100)
     return { lots, beforeDiscount, discount, ht, rate, tva, ttc: round2(ht + tva) }
   }
 
   // ── Blocks ────────────────────────────────────────────────────────────────────
   const COLGROUP = '<colgroup><col style="width:38px"><col><col style="width:46px"><col style="width:44px"><col style="width:64px"><col style="width:76px"></colgroup>'
-  const THEAD = '<thead><tr><th>Réf.</th><th>Désignation des prestations</th><th class="r">Unité</th><th class="r">Qté</th><th class="r">P.U. HT</th><th class="r">Total HT</th></tr></thead>'
+  const THEAD = () => `<thead><tr><th>Réf.</th><th>Désignation des prestations</th><th class="r">Unité</th><th class="r">Qté</th><th class="r">P.U.${HT()}</th><th class="r">Total${HT()}</th></tr></thead>`
 
   function lineRow(line, ref) {
     const free = line.mode !== 'price'
@@ -272,13 +279,15 @@
     const validUntil = addDays(d.date, d.validityDays || 90)
     const garantie = d.garantie || {}
     const plural = /^les\s/i.test(garantie.objet || '')
-    const priceLabel = d.priceDisplay === 'ttc' ? `${money(t.ttc)} TTC` : `${money(t.ht)} HT`
+    const priceLabel = !VAT_ON() ? money(t.ht) : d.priceDisplay === 'ttc' ? `${money(t.ttc)} TTC` : `${money(t.ht)} HT`
     const products = (d.products || []).filter(p => PRODUCTS[p])
     let n = 0
     const sec = (title, first) => `<h2 class="sec"${first ? ' style="margin-top:0"' : ''}><span>${String(++n).padStart(2, '0')}</span> · ${title}</h2>`
 
     const kpis = (d.kpis && d.kpis.length ? d.kpis : [
-      { v: money(t.ht).replace(',00', '') + ' HT', k: `Prix global tout compris (${money(t.ttc).replace(',00', '')} TTC)` },
+      VAT_ON()
+        ? { v: money(t.ht).replace(',00', '') + ' HT', k: `Prix global tout compris (${money(t.ttc).replace(',00', '')} TTC)` }
+        : { v: money(t.ht).replace(',00', ''), k: 'Prix global tout compris' },
       { v: 'Résultat garanti', k: "Reprises illimitées et gratuites jusqu'à validation" },
       { v: '0 échafaudage', k: 'Ni nacelle, ni location de matériel' },
       { v: 'Sans acompte', k: 'Paiement après validation du résultat' }
@@ -289,7 +298,7 @@
 
     const lotsHtml = (d.lots || []).map((lot, li) => {
       const rows = (lot.lines || []).map((line, k) => lineRow(line, `${li}.${k + 1}`)).join('')
-      const table = `<table class="bpu">${COLGROUP}${li === 0 ? THEAD : ''}<tbody><tr class="phase"><td colspan="6">${rich(lot.title)}</td></tr>${rows}<tr class="sub"><td></td><td>Sous-total Lot ${li}</td><td></td><td></td><td></td><td class="r">${money(t.lots[li])}</td></tr></tbody></table>`
+      const table = `<table class="bpu">${COLGROUP}${li === 0 ? THEAD() : ''}<tbody><tr class="phase"><td colspan="6">${rich(lot.title)}</td></tr>${rows}<tr class="sub"><td></td><td>Sous-total Lot ${li}</td><td></td><td></td><td></td><td class="r">${money(t.lots[li])}</td></tr></tbody></table>`
       return (lot.lines || []).length <= 4 ? `<div class="avoid">${table}</div>` : table
     }).join('')
 
@@ -313,8 +322,8 @@
     <tr><td>N°</td><td>${esc(d.number)}</td></tr>
     <tr><td>Date d'émission</td><td>${dateFr(d.date)}</td></tr>
     <tr><td>Validité de l'offre</td><td>${d.validityDays || 90} jours — ${dateFr(validUntil)}</td></tr>
-    <tr><td>Montant HT</td><td>${money(t.ht)}</td></tr>
-    <tr><td>Montant TTC</td><td>${money(t.ttc)}</td></tr>
+    ${VAT_ON() ? `<tr><td>Montant HT</td><td>${money(t.ht)}</td></tr>
+    <tr><td>Montant TTC</td><td>${money(t.ttc)}</td></tr>` : `<tr><td>Montant total</td><td>${money(t.ht)}</td></tr>`}
   </table></div>
 </div>
 <div class="parties">
@@ -340,13 +349,13 @@ ${sec('Décomposition détaillée du prix', true)}
 ${lotsHtml}
 ${remiseRow}
 <div class="totals avoid">
-  <div><table class="bpu" style="font-size:8.4pt;table-layout:auto"><thead><tr><th>Récapitulatif</th><th class="r">Montant HT</th></tr></thead><tbody>${recap}</tbody></table>${d.totalsNote ? `<div class="words">${rich(d.totalsNote)}</div>` : ''}</div>
+  <div><table class="bpu" style="font-size:8.4pt;table-layout:auto"><thead><tr><th>Récapitulatif</th><th class="r">Montant${HT()}</th></tr></thead><tbody>${recap}</tbody></table>${d.totalsNote ? `<div class="words">${rich(d.totalsNote)}</div>` : ''}</div>
   <div class="totbox"><table>
-    ${t.discount ? `<tr><td>Total HT avant remise</td><td class="r">${money(t.beforeDiscount)}</td></tr><tr><td>Remise</td><td class="r">−${money(t.discount)}</td></tr>` : ''}
-    <tr><td>Total HT</td><td class="r">${money(t.ht)}</td></tr>
+    ${t.discount ? `<tr><td>Total${HT()} avant remise</td><td class="r">${money(t.beforeDiscount)}</td></tr><tr><td>Remise</td><td class="r">−${money(t.discount)}</td></tr>` : ''}
+    ${VAT_ON() ? `<tr><td>Total HT</td><td class="r">${money(t.ht)}</td></tr>
     <tr><td>TVA ${num(t.rate)} %</td><td class="r">${money(t.tva)}</td></tr>
-    <tr class="ttc"><td>TOTAL TTC</td><td class="r">${money(t.ttc)}</td></tr>
-  </table><div class="words">Arrêté à la somme de ${amountWords(t.ht)} hors taxes, soit ${amountWords(t.ttc)} toutes taxes comprises.</div></div>
+    <tr class="ttc"><td>TOTAL TTC</td><td class="r">${money(t.ttc)}</td></tr>` : `<tr class="ttc"><td>TOTAL</td><td class="r">${money(t.ht)}</td></tr>`}
+  </table><div class="words">${VAT_ON() ? `Arrêté à la somme de ${amountWords(t.ht)} hors taxes, soit ${amountWords(t.ttc)} toutes taxes comprises.` : `Arrêté à la somme de ${amountWords(t.ht)}.<br><strong>${VAT_MENTION}</strong>`}</div></div>
 </div>
 
 ${sec('Garanties')}
@@ -402,5 +411,5 @@ ${products.map(p => { const P = PRODUCTS[p]; return `<div class="ft"><div class=
 </body></html>`
   }
 
-  window.DevisTemplate = { render, computeTotals, amountWords, PRODUCTS, money }
+  window.DevisTemplate = { render, computeTotals, amountWords, PRODUCTS, money, VAT_ON, VAT_MENTION }
 })()

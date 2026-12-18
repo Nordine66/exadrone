@@ -1034,7 +1034,7 @@ function loadAgentHealth() {
     const h1 = q.hugo?.relance1 || {}, h2 = q.hugo?.relance2 || {}
     document.getElementById('health-audit').innerHTML = `
       <div><strong>Depuis le ${fmtDate(data.since)}</strong> — emails en échec : ${kv(a.failedByAgent)} · emails envoyés : ${kv(a.sentByAgent)} · emails suspects (vides ou génériques) : <strong>${(a.suspiciousEmails || []).length}</strong> · articles publiés : <strong>${(a.articlesPublished || []).length}</strong> · demandes captées par Victoria : <strong>${a.chatbotLeads ?? 0}</strong></div>
-      <div style="margin-top:8px"><strong>File d'attente si on réactive</strong> — Chloé : ${q.chloe?.pending ?? '—'} prospects en attente, ${q.chloe?.dailyLimit ?? '—'}/jour max. Hugo : ${h1.due ?? '—'} relance(s) n°1 et ${h2.due ?? '—'} relance(s) n°2 dues (${(h1.unsubscribedSkipped || 0) + (h2.unsubscribedSkipped || 0)} désinscrit(s) écarté(s)), plafond ${q.hugo?.dailyLimit ?? '—'}/jour → environ ${q.hugo?.daysToClear ?? '—'} jour(s) pour tout écouler.${q.error ? ` <span style="color:var(--red)">${esc(q.error)}</span>` : ''}</div>`
+      <div style="margin-top:8px"><strong>File d'attente si on réactive</strong> — Chloé : ${q.chloe?.pending ?? '—'} prospects en attente, ${q.chloe?.dailyLimit ?? '—'}/jour max. Hugo : ${h1.due ?? '—'} relance(s) n°1 et ${h2.due ?? '—'} relance(s) n°2 dues (${(h1.unsubscribedSkipped || 0) + (h2.unsubscribedSkipped || 0)} désinscrit(s) écarté(s)), plafond ${q.hugo?.dailyLimit ?? '—'}/jour → environ ${q.hugo?.daysToClear ?? '—'} jour(s) pour tout écouler.<br>⏱️ Relances expirées (prévues il y a plus de ${q.hugo?.expiryDays ?? 10} jours, jamais envoyées, rien n'est supprimé) : <strong>${q.hugo?.totalExpired ?? '—'}</strong>${q.hugo?.markedExpired == null ? ' (migration 014 non exécutée : elles ne partent pas, mais le marquage attend la migration)' : ` — dont ${q.hugo.markedExpired} déjà marquée(s) « expirée » en base`}.${q.error ? ` <span style="color:var(--red)">${esc(q.error)}</span>` : ''}</div>`
   })
 }
 
@@ -1907,6 +1907,7 @@ function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt
 function fmtDate(iso) { if (!iso) return '—'; return new Date(iso).toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) }
 function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '🌡️ Tiède' : '❄️ Froid' }
 </script>
+<script src="/lib/pricing.js"></script>
 <script src="/admin/devis-template.js"></script>
 <script src="/admin/devis-editor.js"></script>
 <script src="/admin/toitures.js"></script>
