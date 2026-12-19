@@ -1040,26 +1040,30 @@ async function handleAgentHealth(req, res, supabase) {
     queue.chloe = { pending, dailyLimit: chloe.config?.daily_limit ?? 50, note: 'Chloé suit déjà sa limite quotidienne : la file en attente ne part jamais d\'un coup.' }
     for (const [status, step] of [['contacted', 1], ['followup1_sent', 2]]) {
       const rows = await pagedRows((c) => supabase.from('prospects').select(c).eq('status', status), 'id, email, company_name, outreach_emails(sent_at, status)')
-      let due = 0, unsubscribed = 0, expired = 0, oldest = null
+      // Read-only preview (nothing is written): every prospect waiting for this
+      // relance lands in exactly one bucket, so the buckets add up to `waiting`.
+      let due = 0, unsubscribed = 0, expired = 0, notDue = 0, noSend = 0, oldest = null
       const sample = []
       for (const p of rows) {
         const sends = (p.outreach_emails || []).filter(e => e.status === 'sent').map(e => Date.parse(e.sent_at)).filter(Boolean)
-        if (!sends.length) continue
+        if (!sends.length) { noSend++; continue }
         const last = Math.max(...sends)
-        const state = followupState(last, delayDays)
-        if (state === 'not_due') continue
         if (unsubSet.has(String(p.email || '').toLowerCase())) { unsubscribed++; continue }
+        const state = followupState(last, delayDays)
+        if (state === 'not_due') { notDue++; continue }
         // Scheduled more than 10 days ago: Hugo never sends it (marked expired).
         if (state === 'expired') { expired++; continue }
         due++
         if (!oldest || last < oldest) oldest = last
         if (sample.length < 25) sample.push({ company: p.company_name, email: p.email, lastSent: new Date(last).toISOString() })
       }
-      queue.hugo[`relance${step}`] = { due, expired, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
+      queue.hugo[`relance${step}`] = { waiting: rows.length, due, notDue, sendable: due + notDue, expired, noSend, unsubscribedSkipped: unsubscribed, oldestLastSend: oldest ? new Date(oldest).toISOString() : null, sample }
     }
     const hugoLimit = hugo.config?.daily_limit ?? HUGO_DEFAULT_DAILY_LIMIT
     const totalDue = (queue.hugo.relance1?.due || 0) + (queue.hugo.relance2?.due || 0)
     queue.hugo.totalExpired = (queue.hugo.relance1?.expired || 0) + (queue.hugo.relance2?.expired || 0)
+    queue.hugo.totalSendable = (queue.hugo.relance1?.sendable || 0) + (queue.hugo.relance2?.sendable || 0)
+    queue.hugo.delayDays = delayDays
     queue.hugo.expiryDays = FOLLOWUP_EXPIRY_DAYS
     queue.hugo.dailyLimit = hugoLimit
     queue.hugo.totalDue = totalDue
