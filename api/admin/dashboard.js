@@ -59,7 +59,7 @@ async function handleStats(req, res, supabase) {
         supabase.from('leads').select('id,score,status,created_at').gte('created_at', weekAgo),
         supabase.from('leads').select('*').eq('score', 'hot').order('created_at', { ascending: false }).limit(10),
         supabase.from('blog_articles').select('id,title,slug,published_at,target_keyword').order('published_at', { ascending: false }).limit(10),
-        supabase.from('blog_topics').select('id,topic,target_keyword,status').eq('status', 'pending').order('created_at', { ascending: true }).limit(20),
+        pendingTopicsList(supabase),
         supabase.from('leads').select('id', { count: 'exact', head: true })
       ])
 
@@ -185,7 +185,7 @@ async function handleAgents(req, res, supabase) {
     supabase.from('leads').select('score').gte('created_at', todayStart),
     supabase.from('conversations').select('id', { count: 'exact', head: true }),
     supabase.from('blog_articles').select('id', { count: 'exact' }),
-    supabase.from('blog_topics').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    pendingTopicsList(supabase).then(r => ({ count: r.error ? null : r.data.length })),
     supabase.from('outreach_emails').select('id', { count: 'exact', head: true }).eq('agent_slug', 'chloe').eq('sequence_step', 0).gte('sent_at', todayStart),
     supabase.from('prospects').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase.from('prospects').select('id', { count: 'exact', head: true }),
@@ -1327,4 +1327,13 @@ async function handleSeo(req, res, supabase) {
       consentNote: 'Les clics téléphone et les devis par page ne sont comptés que pour les visiteurs qui ont accepté la mesure d\'audience (bannière cookies) : le chiffre réel est plus élevé. Les demandes de devis viennent des formulaires et de Victoria, sans cookie.'
     }
   })
+}
+
+// Sujets restants de Marco : ceux du plan SEO (migration 017) pas encore passés
+// par marco_drafts, dans l'ordre de passage ; sans la migration 017, l'ancienne
+// liste des sujets en attente.
+async function pendingTopicsList(supabase) {
+  const remaining = await require('../../lib/marco/workflow').remainingPlanTopics(supabase)
+  if (remaining) return { data: remaining.map(t => ({ id: t.id, topic: t.topic, target_keyword: t.target_keyword, status: t.status, priority: t.priority, kind: t.kind })), error: null }
+  return supabase.from('blog_topics').select('id,topic,target_keyword,status').eq('status', 'pending').order('created_at', { ascending: true }).limit(500)
 }
