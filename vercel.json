@@ -84,6 +84,7 @@
     { "source": "/tarifs.html", "destination": "/tarifs", "permanent": true },
     { "source": "/faq.html", "destination": "/faq", "permanent": true },
     { "source": "/nettoyage-bardage.html", "destination": "/nettoyage-bardage", "permanent": true },
+    { "source": "/nettoyage-vitres-hauteur.html", "destination": "/nettoyage-vitres-hauteur", "permanent": true },
     { "source": "/inspection-toiture.html", "destination": "/inspection-toiture", "permanent": true },
     { "source": "/cartographie-drone.html", "destination": "/cartographie-drone", "permanent": true },
     { "source": "/nettoyage-drone-perpignan.html", "destination": "/nettoyage-drone-perpignan", "permanent": true },
@@ -153,6 +154,10 @@
     {
       "source": "/nettoyage-bardage",
       "destination": "/nettoyage-bardage.html"
+    },
+    {
+      "source": "/nettoyage-vitres-hauteur",
+      "destination": "/nettoyage-vitres-hauteur.html"
     },
     {
       "source": "/inspection-toiture",

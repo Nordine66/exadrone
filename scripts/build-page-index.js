@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..')
 const clean = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 const SKIP = new Set(['cgv.html', 'mentions-legales.html', 'politique-de-confidentialite.html', 'politique-de-cookies.html', 'contact.html'])
 // Pages served without .html (rewrites in vercel.json)
-const CLEAN = new Set(['solaire', 'nettoyage-toiture', 'nettoyage-facade', 'tarifs', 'faq', 'nettoyage-bardage', 'inspection-toiture', 'cartographie-drone', 'nettoyage-drone-perpignan', 'nettoyage-drone-paris'])
+const CLEAN = new Set(['solaire', 'nettoyage-toiture', 'nettoyage-facade', 'tarifs', 'faq', 'nettoyage-bardage', 'nettoyage-vitres-hauteur', 'inspection-toiture', 'cartographie-drone', 'nettoyage-drone-perpignan', 'nettoyage-drone-paris'])
 
 function entry(file, urlPath, type) {
   const html = fs.readFileSync(file, 'utf8')

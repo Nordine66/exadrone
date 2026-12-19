@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nettoyage de vitres en hauteur et façades vitrées par drone | Exadrone Enterprise</title>
+<meta name="description" content="Nettoyage de vitres en hauteur, façades vitrées et verrières par drone, depuis le sol : sans nacelle, cordiste ni échafaudage. Devis gratuit sur demande.">
+<link rel="canonical" href="https://exadrone-enterprise.com/nettoyage-vitres-hauteur">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Exadrone Enterprise">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:title" content="Nettoyage de vitres en hauteur et façades vitrées par drone | Exadrone Enterprise">
+<meta property="og:description" content="Nettoyage de vitres en hauteur, façades vitrées et verrières par drone, depuis le sol : sans nacelle, cordiste ni échafaudage. Devis gratuit sur demande.">
+<meta property="og:url" content="https://exadrone-enterprise.com/nettoyage-vitres-hauteur">
+<meta property="og:image" content="https://exadrone-enterprise.com/images/action/action-vitre.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Nettoyage de vitres en hauteur et façades vitrées par drone | Exadrone Enterprise">
+<meta name="twitter:description" content="Nettoyage de vitres en hauteur, façades vitrées et verrières par drone, depuis le sol : sans nacelle, cordiste ni échafaudage. Devis gratuit sur demande.">
+<meta name="twitter:image" content="https://exadrone-enterprise.com/images/action/action-vitre.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500&display=swap"></noscript>
+<link rel="stylesheet" href="/styles.css?v=20261002">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "@id": "https://exadrone-enterprise.com/nettoyage-vitres-hauteur#service",
+  "name": "Nettoyage de vitres en hauteur par drone",
+  "serviceType": "Nettoyage de vitres en hauteur",
+  "description": "Nettoyage des vitrages extérieurs en hauteur (façades vitrées, verrières, vitrines hautes) par drone, depuis le sol. Prix sur devis.",
+  "provider": {
+    "@type": "ProfessionalService",
+    "name": "Exadrone Enterprise",
+    "@id": "https://exadrone-enterprise.com/#business"
+  },
+  "areaServed": {
+    "@type": "Country",
+    "name": "France"
+  },
+  "url": "https://exadrone-enterprise.com/nettoyage-vitres-hauteur"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Accueil",
+      "item": "https://exadrone-enterprise.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Nettoyage de vitres en hauteur",
+      "item": "https://exadrone-enterprise.com/nettoyage-vitres-hauteur"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Quel est le prix du nettoyage de vitres en hauteur par drone ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Le nettoyage de vitres en hauteur est chiffré sur devis : il dépend de la surface vitrée, de la hauteur, de l'accès au pied du bâtiment, du niveau d'encrassement et de la fréquence souhaitée. Demandez un devis au 06 71 31 27 06 ou via le formulaire."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Nettoyez-vous l'intérieur des vitres ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Non : le drone nettoie les faces extérieures des vitrages, celles qu'on ne peut pas atteindre sans moyen d'accès en hauteur."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Faut-il fermer les fenêtres et prévenir les occupants ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui : les ouvrants doivent être fermés pendant le passage du drone et les occupants prévenus. La zone au pied du bâtiment est balisée ; nous organisons ces points avec vous avant l'intervention."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Le drone peut-il abîmer les vitrages ou les joints ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "La pression et la distance de pulvérisation sont adaptées au vitrage, et un essai est fait sur une zone témoin. Des joints ou mastics déjà dégradés sont signalés avant l'intervention : dans ce cas, nous vous le disons avant de commencer."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Intervenez-vous partout en France ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui, partout en France métropolitaine (hors Corse), depuis nos bases de Perpignan et de Paris ; délai habituel : une semaine."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<div class="cursor-ring" id="cursorRing"></div>
+<div class="grain"></div>
+<canvas class="ambient-canvas" id="ambientCanvas" aria-hidden="true"></canvas>
+<div class="ambient-hotspots" aria-hidden="true"></div>
+
+<header class="site-nav" id="siteNav">
+  <div class="nav-inner">
+    <a href="index.html#top" class="nav-mark" aria-label="Accueil Exadrone Enterprise">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="14" cy="14" r="2.2" fill="currentColor"/>
+        <circle cx="7" cy="7" r="1.5" fill="currentColor"/>
+        <circle cx="21" cy="7" r="1.5" fill="currentColor"/>
+        <circle cx="7" cy="21" r="1.5" fill="currentColor"/>
+        <circle cx="21" cy="21" r="1.5" fill="currentColor"/>
+        <line x1="14" y1="14" x2="8.3" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+        <line x1="14" y1="14" x2="19.7" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+        <line x1="14" y1="14" x2="8.3" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+        <line x1="14" y1="14" x2="19.7" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+      </svg>
+      <span class="brand-name"><span class="brand-exadrone">EXADRONE</span><span class="brand-enterprise">&nbsp;ENTERPRISE</span></span>
+    </a>
+
+    <nav class="nav-links" id="navLinks">
+      <a href="/nettoyage-toiture" data-cursor="link">Toiture</a>
+      <a href="/nettoyage-facade" data-cursor="link">Façade</a>
+      <a href="/solaire" data-cursor="link">Solaire</a>
+      <a href="/collectivites-territoriales.html" data-cursor="link">Collectivités</a>
+      <a href="/tarifs" data-cursor="link">Tarifs</a>
+      <a href="/blog" data-cursor="link">Blog</a>
+      <a href="contact.html" class="nav-cta" data-cursor="link">Demander un devis</a>
+    </nav>
+
+    <button class="nav-toggle" id="navToggle" aria-label="Afficher le menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="landing-main">
+    <div class="landing-inner">
+      <p class="eyebrow reveal" data-reveal>Vitres en hauteur · Façades vitrées</p>
+      <h1 class="landing-title">Nettoyage de vitres en hauteur par drone</h1>
+      <p class="landing-sub reveal" data-reveal data-delay="2">Façades vitrées, verrières et vitrines hautes nettoyées depuis le sol : ni nacelle, ni cordiste, ni échafaudage. Prix sur devis, selon votre bâtiment.</p>
+      <div class="landing-actions reveal" data-reveal data-delay="3">
+        <a href="#devis" class="btn btn-primary" data-cursor="link">Demander un devis</a>
+        <a href="tel:+33671312706" class="btn btn-ghost" data-cursor="link" data-track="tel">Appeler le 06&nbsp;71&nbsp;31&nbsp;27&nbsp;06</a>
+      </div>
+
+      <div class="usecase-grid">
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Façades vitrées</h3>
+        <p>Murs-rideaux et façades vitrées d'immeubles de bureaux et de bâtiments tertiaires.</p>
+      </div>
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Verrières</h3>
+        <p>Verrières, puits de lumière et toitures vitrées, sans marcher dessus.</p>
+      </div>
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Vitrines en hauteur</h3>
+        <p>Vitrines et vitrages hauts de commerces, halls et centres commerciaux.</p>
+      </div>
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Équipements publics</h3>
+        <p>Gymnases, médiathèques, halls et bâtiments communaux vitrés.</p>
+      </div>
+      </div>
+
+      <div class="landing-body" id="contenu">
+<h2>Nettoyage de vitres en hauteur : la réponse courte</h2>
+<p>Nous nettoyons les faces extérieures des vitrages en hauteur par drone, <strong>depuis le sol</strong> : personne ne travaille en hauteur, sans nacelle, cordiste ni échafaudage. Le prix est établi <strong>sur devis</strong>, selon la surface vitrée, la hauteur et l'accès.</p>
+<h2>Quelles surfaces vitrées</h2>
+<ul>
+<li><strong>Façades vitrées et murs-rideaux</strong> d'immeubles de bureaux, d'hôtels et de bâtiments tertiaires.</li>
+<li><strong>Verrières, puits de lumière et toitures vitrées</strong>, qu'on ne peut pas nettoyer en marchant dessus.</li>
+<li><strong>Vitrines et vitrages hauts</strong> de commerces, de halls d'entrée et de centres commerciaux.</li>
+<li><strong>Équipements publics</strong> : gymnases, médiathèques, piscines, halls d'accueil.</li>
+</ul>
+<h2>La méthode, et pourquoi le drone</h2>
+<p>Le nettoyage est réalisé avec un drone de nettoyage <strong>Aeotic Aerobotic Spray-L</strong>, conçu pour pulvériser sur des surfaces en hauteur. Le télépilote reste au sol ; le drone suit la façade à distance constante. <mark class="a-completer">[À COMPLÉTER : caractéristiques vérifiées du Spray-L à afficher (hauteur de travail, débit, pression) et type d'eau ou de produit utilisé pour les vitres]</mark></p>
+<p>Le drone évite ce qui alourdit un nettoyage de vitres en hauteur : la location et l'acheminement d'une nacelle, l'installation d'un échafaudage, ou une équipe de cordistes à organiser. Le pied du bâtiment reste en grande partie libre.</p>
+<h2>Limites : quand le drone n'est pas adapté</h2>
+<ul>
+<li>Le drone nettoie l'<strong>extérieur</strong> des vitres, pas l'intérieur.</li>
+<li>Les <strong>salissures incrustées</strong> (traces de ciment, de peinture, calcaire ancien) peuvent demander une reprise manuelle : nous vous le disons au devis.</li>
+<li>Des <strong>joints ou mastics dégradés</strong>, des films ou vitrages fragilisés sont signalés avant l'intervention.</li>
+<li>Le <strong>vent</strong> ou une <strong>zone de vol réglementée</strong> pour laquelle l'autorisation ne peut pas être obtenue à temps : l'intervention est alors décalée.</li>
+</ul>
+<h2>Sécurité et cadre réglementaire</h2>
+<p>Nos télépilotes sont certifiés BAPD et CATS et opèrent dans le cadre de la réglementation européenne (EASA). Chaque intervention est couverte par une assurance responsabilité civile professionnelle aéronautique. Les ouvrants sont fermés, les occupants prévenus et la zone au pied du bâtiment est balisée pendant le vol.</p>
+<h2>Comment se déroule l'intervention</h2>
+<ol>
+<li><strong>Demande</strong> : formulaire ci-dessous ou appel au <a href="tel:+33671312706" data-track="tel">06&nbsp;71&nbsp;31&nbsp;27&nbsp;06</a>.</li>
+<li><strong>Étude du bâtiment</strong> : surfaces vitrées, hauteur, accès, ouvrants et contraintes de vol.</li>
+<li><strong>Préparation du vol</strong> : vérification de l'espace aérien, démarches éventuelles, information des occupants, balisage.</li>
+<li><strong>Nettoyage</strong> : le télépilote reste au sol, le périmètre est sécurisé.</li>
+<li><strong>Réception</strong> : contrôle photo avant/après avec vous.</li>
+</ol>
+<h2>Prix : ce qui fait varier le devis</h2>
+<p>Le nettoyage de vitres en hauteur est chiffré <strong>sur devis</strong>. Les éléments pris en compte :</p>
+<ul>
+<li>la surface vitrée à traiter et sa hauteur ;</li>
+<li>l'accès au pied du bâtiment et la zone à baliser ;</li>
+<li>le niveau d'encrassement ;</li>
+<li>la fréquence souhaitée (intervention ponctuelle ou passages réguliers) ;</li>
+<li>les contraintes de vol de la zone (autorisations à demander).</li>
+</ul>
+<p>Pour les autres prestations, la grille au m² est sur la page <a href="/tarifs">tarifs du nettoyage par drone</a>.</p>
+<h2>Perche, nacelle, cordiste ou drone ?</h2>
+<table class="legal-table">
+  <thead><tr><th>Méthode</th><th>Installation</th><th>Travail en hauteur</th><th>Pied du bâtiment</th></tr></thead>
+  <tbody>
+  <tr><td>Drone</td><td>Balisage au sol</td><td>Aucun</td><td>Zone balisée pendant le vol</td></tr>
+  <tr><td>Perche à eau pure</td><td>Aucune</td><td>Non, mais portée limitée par la longueur de la perche</td><td>Opérateur au pied de la façade</td></tr>
+  <tr><td>Nacelle</td><td>Location, accès pour l'engin, parfois autorisation de voirie</td><td>Oui, opérateur en nacelle</td><td>Emprise de l'engin</td></tr>
+  <tr><td>Cordiste</td><td>Points d'ancrage en toiture</td><td>Oui, travail sur cordes</td><td>Zone sécurisée sous les cordistes</td></tr>
+  </tbody>
+</table>
+<p>Le détail par méthode est dans notre comparatif <a href="/blog/perche-nacelle-cordiste-drone-nettoyage-hauteur.html">perche, nacelle, cordiste ou drone pour nettoyer en hauteur</a> et dans notre article sur la <a href="/blog/lance-perche-a-eau-pure-avantages-et-limites-pour-le-nettoya">lance perche à eau pure</a>.</p>
+<h2>En image</h2>
+<figure class="landing-figure"><img src="/images/action/action-vitre.webp" alt="Illustration : drone nettoyant la façade vitrée d'une tour de bureaux" loading="lazy" width="1280" height="956"><figcaption>Illustration</figcaption></figure>
+<h2>Pour qui</h2>
+<p>Gestionnaires d'immeubles tertiaires et de centres commerciaux, syndics et bailleurs, <a href="/collectivites-territoriales.html">collectivités pour leurs équipements publics</a>, et entreprises de propreté qui nous confient les vitrages inaccessibles. Pour la façade elle-même (enduit, pierre, bardage), voir le <a href="/nettoyage-facade">nettoyage de façade par drone</a>.</p>
+<h2>Zones d'intervention</h2>
+<div data-zones>
+<p>Intervention partout en France métropolitaine (hors Corse), depuis nos bases de <a href="/nettoyage-drone-perpignan">Perpignan</a> et de <a href="/nettoyage-drone-paris">Paris</a> ; délai habituel : une semaine.</p>
+<p>Régions desservies : Occitanie, Île-de-France, Provence-Alpes-Côte d'Azur, Auvergne-Rhône-Alpes, Nouvelle-Aquitaine, Pays de la Loire, Bretagne, Normandie, Hauts-de-France, Grand Est, Bourgogne-Franche-Comté et Centre-Val de Loire. Un seul numéro pour toute la France : <a href="tel:+33671312706" data-track="tel">06&nbsp;71&nbsp;31&nbsp;27&nbsp;06</a>.</p>
+</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="devis">
+    <div class="section-head">
+      <p class="eyebrow reveal" data-reveal>Devis gratuit</p>
+      <h2 class="section-title reveal" data-reveal data-delay="1">Votre devis vitres en hauteur.</h2>
+    </div>
+    <p class="section-lead reveal" data-reveal data-delay="2">
+      Décrivez le bâtiment (hauteur, surface vitrée approximative, ville) : nous revenons vers vous avec un devis. Vous pouvez aussi appeler le <a href="tel:+33671312706" data-track="tel">06&nbsp;71&nbsp;31&nbsp;27&nbsp;06</a>.
+    </p>
+    <div class="landing-inner">
+      <div class="contact-form-card glass reveal" data-reveal data-delay="1" style="max-width:760px;margin:0 auto;">
+        <form class="cta-form" id="briefForm">
+          <input type="hidden" name="source" value="page_vitres_hauteur">
+          <div class="form-row">
+            <div class="field">
+              <input type="text" name="company" placeholder="Nom de l'entreprise ou de la collectivité" required>
+            </div>
+            <div class="field">
+              <input type="email" name="email" placeholder="E-mail professionnel" required>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <input type="text" name="name" placeholder="Nom complet" required>
+            </div>
+            <div class="field">
+              <input type="tel" name="phone" placeholder="Téléphone (facultatif)">
+            </div>
+          </div>
+          <div class="field">
+            <select name="organizationType" required>
+              <option value="" disabled selected>Vous êtes</option>
+              <option>Collectivité territoriale / mairie</option>
+              <option>Établissement public</option>
+              <option>Syndic / bailleur / gestionnaire de patrimoine</option>
+              <option>Entreprise de propreté</option>
+              <option>Autre entreprise</option>
+            </select>
+          </div>
+          <input type="hidden" name="buildingType" value="Vitres en hauteur">
+          <div class="field">
+            <textarea name="message" placeholder="Bâtiment, hauteur, surface vitrée approximative, ville, contraintes d'accès…" rows="4"></textarea>
+          </div>
+          <div class="form-error" data-fs-error></div>
+          <button type="submit" class="btn btn-primary btn-wide" id="briefFormSubmit">Demander un devis</button>
+        </form>
+        <p class="cta-success" id="formSuccess" data-fs-success>Demande reçue : nous revenons vers vous rapidement.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <p class="eyebrow reveal" data-reveal style="text-align:center;">Questions fréquentes</p>
+    <h2 class="section-title reveal" data-reveal data-delay="1" style="text-align:center;">Nettoyage de vitres en hauteur : vos questions</h2>
+    <div class="landing-body" style="max-width:820px;margin:2.5rem auto 0;">
+<h3>Quel est le prix du nettoyage de vitres en hauteur par drone ?</h3>
+<p>Le nettoyage de vitres en hauteur est chiffré sur devis : il dépend de la surface vitrée, de la hauteur, de l'accès au pied du bâtiment, du niveau d'encrassement et de la fréquence souhaitée. Demandez un devis au 06 71 31 27 06 ou via le formulaire.</p>
+<h3>Nettoyez-vous l'intérieur des vitres ?</h3>
+<p>Non : le drone nettoie les faces extérieures des vitrages, celles qu'on ne peut pas atteindre sans moyen d'accès en hauteur.</p>
+<h3>Faut-il fermer les fenêtres et prévenir les occupants ?</h3>
+<p>Oui : les ouvrants doivent être fermés pendant le passage du drone et les occupants prévenus. La zone au pied du bâtiment est balisée ; nous organisons ces points avec vous avant l'intervention.</p>
+<h3>Le drone peut-il abîmer les vitrages ou les joints ?</h3>
+<p>La pression et la distance de pulvérisation sont adaptées au vitrage, et un essai est fait sur une zone témoin. Des joints ou mastics déjà dégradés sont signalés avant l'intervention : dans ce cas, nous vous le disons avant de commencer.</p>
+<h3>Intervenez-vous partout en France ?</h3>
+<p>Oui, partout en France métropolitaine (hors Corse), depuis nos bases de Perpignan et de Paris ; délai habituel : une semaine.</p>
+    </div>
+    <div class="landing-inner">
+      <div class="article-related">
+        <h3>À lire aussi</h3>
+        <ul>
+      <li><a href="/blog/perche-nacelle-cordiste-drone-nettoyage-hauteur.html">Perche, nacelle, cordiste ou drone : quelle méthode pour nettoyer en hauteur ?</a></li>
+      <li><a href="/blog/nettoyage-de-facades-commerciales-et-vitrines-en-hauteur-la-">Nettoyage de façades commerciales et vitrines en hauteur</a></li>
+      <li><a href="/nettoyage-facade">Nettoyage de façade par drone : prix et devis</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <span class="nav-mark static">
+        <svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="14" cy="14" r="2.2" fill="currentColor"/>
+          <circle cx="7" cy="7" r="1.5" fill="currentColor"/>
+          <circle cx="21" cy="7" r="1.5" fill="currentColor"/>
+          <circle cx="7" cy="21" r="1.5" fill="currentColor"/>
+          <circle cx="21" cy="21" r="1.5" fill="currentColor"/>
+          <line x1="14" y1="14" x2="8.3" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+          <line x1="14" y1="14" x2="19.7" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+          <line x1="14" y1="14" x2="8.3" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+          <line x1="14" y1="14" x2="19.7" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+        </svg>
+        <span class="brand-name"><span class="brand-exadrone">EXADRONE</span><span class="brand-enterprise">&nbsp;ENTERPRISE</span></span>
+      </span>
+      <p>Systèmes de Nettoyage Aérien de Précision</p>
+    </div>
+
+    <div class="footer-col">
+      <span class="footer-col-title">Explorer</span>
+      <div class="footer-links">
+        <a href="index.html#capabilities">Capacités</a>
+        <a href="index.html#process">Processus</a>
+        <a href="index.html#fleet">Drone</a>
+        <a href="index.html#reliability">Fiabilité</a>
+        <a href="/tarifs">Tarifs</a>
+        <a href="/faq">FAQ</a>
+        <a href="/blog">Blog</a>
+        <a href="contact.html">Contact</a>
+      </div>
+    </div>
+
+    <div class="footer-col">
+      <span class="footer-col-title">Prestations &amp; secteurs</span>
+      <div class="footer-links">
+        <a href="/nettoyage-toiture">Nettoyage de toiture</a>
+        <a href="/nettoyage-facade">Nettoyage de façade</a>
+        <a href="/nettoyage-bardage">Nettoyage de bardage</a>
+        <a href="/nettoyage-vitres-hauteur">Vitres en hauteur</a>
+        <a href="/inspection-toiture">Inspection de toiture</a>
+        <a href="/cartographie-drone">Cartographie par drone</a>
+        <a href="/collectivites-territoriales.html">Collectivités &amp; mairies</a>
+        <a href="/entreprises-btp.html">Entreprises du BTP</a>
+        <a href="/renovation-facade.html">Rénovation de façade</a>
+        <a href="/marches-publics.html">Marchés publics</a>
+        <a href="/solaire">Photovoltaïque &amp; ombrières</a>
+      </div>
+    </div>
+
+    <div class="footer-col">
+      <span class="footer-col-title">Légal</span>
+      <div class="footer-links">
+        <a href="mentions-legales.html">Mentions légales</a>
+        <a href="cgv.html">CGV</a>
+        <a href="politique-de-confidentialite.html">Confidentialité</a>
+        <a href="politique-de-cookies.html">Cookies</a>
+        <button type="button" class="footer-link-btn" id="cookiePrefsBtn">Préférences cookies</button>
+      </div>
+    </div>
+
+    <div class="footer-meta">
+      <span>contact@exadrone-enterprise.com</span>
+      <span>© 2026 Exadrone Enterprise. Tous droits réservés.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="cookie-banner" id="cookieBanner" role="dialog" aria-live="polite" aria-label="Gestion des cookies">
+  <div class="cookie-banner-inner">
+    <p>
+      Nous utilisons des cookies strictement nécessaires au fonctionnement du site et, si vous l'acceptez,
+      des cookies de mesure d'audience pour améliorer votre expérience.
+      <a href="politique-de-cookies.html">En savoir plus</a>.
+    </p>
+    <div class="cookie-banner-actions">
+      <button type="button" class="btn btn-ghost btn-small" id="cookieReject">Refuser</button>
+      <button type="button" class="btn btn-ghost btn-small" id="cookieCustomize">Personnaliser</button>
+      <button type="button" class="btn btn-primary btn-small" id="cookieAccept">Accepter tout</button>
+    </div>
+  </div>
+</div>
+
+<a class="whatsapp-fab" href="https://wa.me/33671312706" target="_blank" rel="noopener" aria-label="Discuter avec Exadrone Enterprise sur WhatsApp">
+  <span class="whatsapp-fab-tooltip">WhatsApp</span>
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M17.6 6.32A7.85 7.85 0 0 0 12.05 4C7.7 4 4.15 7.53 4.15 11.87c0 1.4.37 2.74 1.07 3.92L4 20l4.32-1.13a7.9 7.9 0 0 0 3.73.94h.01c4.34 0 7.88-3.53 7.88-7.87a7.8 7.8 0 0 0-2.34-5.62Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9.2 9.04c.1-.23.27-.23.43-.23h.37c.12 0 .27 0 .39.3.14.34.47 1.18.51 1.27.04.09.07.2 0 .31-.31.6-.66.86-.66.86s-.13.15-.02.36c.42.78 1.55 2 2.93 2.43.22.07.34.05.46-.08.13-.13.5-.59.64-.79.13-.2.27-.17.45-.1.18.07 1.15.55 1.35.65.2.1.33.15.38.23.05.09.05.5-.13.99-.18.49-1.04.96-1.45 1.02-.37.06-.83.08-1.34-.08a8.4 8.4 0 0 1-3.71-2.57c-1.4-1.5-1.95-2.85-2-3.07-.04-.21-.18-.7.13-1.3.2-.39.4-.55.55-.7Z" fill="currentColor"/>
+  </svg>
+</a>
+
+<script src="/script.js?v=20261002" defer></script>
+<script>
+(function () {
+  const form = document.getElementById('briefForm')
+  const submitBtn = document.getElementById('briefFormSubmit')
+  const successEl = document.getElementById('formSuccess')
+  const formErrorEl = form.querySelector('.form-error[data-fs-error]')
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    formErrorEl.removeAttribute('data-fs-active')
+    submitBtn.disabled = true
+    submitBtn.textContent = 'Envoi en cours…'
+    const data = Object.fromEntries(new FormData(form).entries())
+    try {
+      const res = await fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+      const result = await res.json()
+      if (!res.ok || result.error) {
+        formErrorEl.textContent = result.error || 'Une erreur est survenue, veuillez réessayer.'
+        formErrorEl.setAttribute('data-fs-active', 'true')
+        submitBtn.disabled = false
+        submitBtn.textContent = 'Demander un devis'
+        return
+      }
+      successEl.setAttribute('data-fs-active', 'true')
+      if (window.exaTrackEvent) window.exaTrackEvent('devis') // per-page count, consent-gated
+      form.reset()
+    } catch (err) {
+      formErrorEl.textContent = 'Erreur réseau : vérifiez votre connexion et réessayez.'
+      formErrorEl.setAttribute('data-fs-active', 'true')
+      submitBtn.disabled = false
+      submitBtn.textContent = 'Demander un devis'
+    }
+  })
+})()
+</script>
+</body>
+</html>

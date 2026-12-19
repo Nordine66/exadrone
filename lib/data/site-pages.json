@@ -72,6 +72,12 @@
   "title": "Nettoyage et démoussage de toiture par drone : prix"
  },
  {
+  "path": "/nettoyage-vitres-hauteur",
+  "type": "page",
+  "h1": "Nettoyage de vitres en hauteur par drone",
+  "title": "Nettoyage de vitres en hauteur et façades vitrées par drone"
+ },
+ {
   "path": "/renovation-facade.html",
   "type": "page",
   "h1": "Nettoyage et diagnostic de façade en sous-traitance, par drone",
@@ -134,8 +140,8 @@
  {
   "path": "/blog/nettoyage-panneaux-solaires-par-drone.html",
   "type": "article",
-  "h1": "Nettoyage de panneaux solaires par drone : pourquoi c'est essentiel",
-  "title": "Nettoyage de panneaux solaires par drone | Exadrone"
+  "h1": "Panneaux solaires : à quelle fréquence et comment les nettoyer ?",
+  "title": "Panneaux solaires : à quelle fréquence et comment les nettoyer ? | Exadrone"
  },
  {
   "path": "/blog/nettoyage-toiture-par-drone-avantages.html",

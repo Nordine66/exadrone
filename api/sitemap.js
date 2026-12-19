@@ -17,6 +17,7 @@ const STATIC_URLS = [
   { loc: '/tarifs', lastmod: '2026-10-06', changefreq: 'monthly', priority: '0.9' },
   { loc: '/faq', lastmod: '2026-10-06', changefreq: 'monthly', priority: '0.8' },
   { loc: '/nettoyage-bardage', lastmod: '2026-12-18', changefreq: 'monthly', priority: '0.9' },
+  { loc: '/nettoyage-vitres-hauteur', lastmod: '2026-12-19', changefreq: 'monthly', priority: '0.9' },
   { loc: '/inspection-toiture', lastmod: '2026-12-18', changefreq: 'monthly', priority: '0.9' },
   { loc: '/cartographie-drone', lastmod: '2026-12-18', changefreq: 'monthly', priority: '0.9' },
   { loc: '/nettoyage-drone-perpignan', lastmod: '2026-12-18', changefreq: 'monthly', priority: '0.9' },
