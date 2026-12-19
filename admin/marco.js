@@ -16,10 +16,11 @@
     sujet_approuve: ['2. Sujet approuvé', 'badge-new', 'Marco peut chercher les sources et préparer ses questions.'],
     questions_posees: ['3. Questions terrain', 'badge-warm', 'Répondez aux questions de Marco : seul le terrain peut y répondre.'],
     reponses_donnees: ['4. Réponses données', 'badge-new', 'Marco peut rédiger le brouillon.'],
-    brouillon_pret: ['5. Brouillon prêt', 'badge-new', 'Relisez, puis approuvez et publiez.'],
-    bloque: ['5. Brouillon bloqué', 'badge-hot', 'La publication est impossible tant qu\'un blocage reste.'],
+    brouillon_pret: ['5. Prêt à publier', 'badge-new', 'Tous les contrôles passent. Relisez si vous voulez, puis « Approuver et publier » (un clic).'],
+    bloque: ['5. Brouillon bloqué', 'badge-hot', 'Marco corrige lui-même son brouillon (3 tentatives au plus), sans rien inventer.'],
     publie: ['Publié', 'badge-cold', ''],
-    rejete: ['Rejeté', 'badge-cold', '']
+    rejete: ['Rejeté', 'badge-cold', ''],
+    depublie: ['Dépublié', 'badge-cold', '']
   }
   const css = document.createElement('style')
   css.textContent = `
@@ -65,10 +66,21 @@
   function factCheck(d) {
     const list = d.fact_check?.affirmations || []
     if (!list.length) return ''
-    const label = { source: 'source', reponse_terrain: 'votre réponse', prix_valide: 'grille de prix', evidence: 'évident', non_etayee: 'NON ÉTAYÉE' }
+    const label = { source: 'source', reponse_terrain: 'votre réponse', prix_valide: 'grille de prix', fait_entreprise: 'fait Exadrone validé', evidence: 'évident', non_etayee: 'NON ÉTAYÉE' }
     const bad = list.filter(a => a.statut === 'non_etayee').length
     return `<details class="mw-p"><summary>Vérification des faits : ${list.length} affirmation(s), ${bad ? `<span style="color:var(--red)">${bad} non étayée(s)</span>` : 'toutes justifiées'}${d.fact_check.modifie_apres_verification ? ' — <i>brouillon modifié depuis : relancez la vérification si vous avez ajouté des affirmations</i>' : ''}</summary>
       ${list.map(a => `<div class="mw-fc"><span class="${a.statut === 'non_etayee' ? 'ko' : ''}">[${label[a.statut] || a.statut}]</span> ${esc(a.texte)} <span style="color:var(--muted)">— ${esc(a.justification)}</span></div>`).join('')}</details>`
+  }
+  const canAutoFix = (d) => d.status === 'bloque' && !(d.auto_fix && (d.auto_fix.arret || d.auto_fix.tentatives >= 3))
+  function autoFixInfo(d) {
+    const af = d.auto_fix
+    if (!af || (!af.tentatives && !af.arret)) return ''
+    const label = { reformule_sans_chiffre: 'reformulé sans chiffre', pratique_exadrone: 'pratique Exadrone', source_citee: 'source citée', supprime: 'supprimé', prix_corrige: 'prix corrigé', lien_ajoute: 'lien ajouté', autre: 'autre' }
+    const changes = (af.historique || []).flatMap((h, i) => (h.changements || []).map(c => ({ ...c, n: i + 1 })))
+    const stop = af.arret || af.explication
+    return `${stop ? `<div class="mw-block"><b>Ce qui reste :</b> ${esc(stop)}</div>` : ''}
+      <details class="mw-p"><summary>Corrections automatiques : ${af.tentatives || 0}/3 tentative(s), ${changes.length} modification(s)</summary>
+      ${changes.map(c => `<div class="mw-fc">[n°${c.n} · ${esc(label[c.action] || c.action)}] « ${esc(c.avant)} » → ${c.apres ? `« ${esc(c.apres)} »` : '<i>supprimé</i>'}</div>`).join('') || '<div class="mw-fc">Aucune modification du texte (nouvelle vérification seulement).</div>'}</details>`
   }
   function duplicates(d) {
     const m = d.duplicate_check?.matches || []
@@ -99,7 +111,7 @@
         <button class="mw-btn danger" data-act="reject">Rejeter</button></div>`
     } else if (d.status === 'brouillon_pret' || d.status === 'bloque') {
       const editing = state.open[d.id] === 'edit'
-      body = `${blockers(d)}${factCheck(d)}${duplicates(d)}${sources(d)}
+      body = `${blockers(d)}${autoFixInfo(d)}${factCheck(d)}${duplicates(d)}${sources(d)}
         <div class="mw-p"><b>Titre :</b> ${esc(d.draft_title)}<br><b>Meta :</b> ${esc(d.draft_meta)}<br><b>Adresse :</b> /blog/${esc(d.draft_slug || '')}</div>
         ${editing ? `<label class="mw-p">Titre<input class="mw-input" data-f="draft_title" value="${esc(d.draft_title)}"></label>
           <label class="mw-p">Meta description<input class="mw-input" data-f="draft_meta" value="${esc(d.draft_meta)}"></label>
@@ -107,13 +119,17 @@
           : `<details><summary class="mw-p" style="cursor:pointer">Lire le brouillon</summary><iframe class="mw-preview" sandbox="" style="width:100%;height:480px;border:0" srcdoc="${esc('<meta charset=utf-8><style>body{font:15px/1.55 system-ui;color:#111;padding:6px 14px}</style>' + (d.draft_html || ''))}"></iframe></details>`}
         <div class="mw-actions">
           ${editing ? '<button class="mw-btn" data-act="edit">Enregistrer mes corrections</button><button class="mw-btn" data-toggle="view">Annuler</button>' : '<button class="mw-btn" data-toggle="edit">✏️ Corriger / compléter</button>'}
+          ${canAutoFix(d) ? '<button class="mw-btn primary" data-task="autofix">🔧 Corriger automatiquement <span class="cost-pill">€ ≈ 10-30 ct</span></button>' : ''}
           <button class="mw-btn" data-task="recheck">Relancer la vérification <span class="cost-pill">€ ≈ 3-6 ct</span></button>
           <button class="mw-btn" data-task="draft">Réécrire le brouillon</button>
           <button class="mw-btn primary" data-act="publish" ${d.status === 'bloque' ? 'disabled title="Corrigez d\'abord les blocages"' : ''}>✓ Approuver et publier</button>
           <button class="mw-btn danger" data-act="reject">Rejeter</button>
         </div>`
     } else if (d.status === 'publie') {
-      body = `<div class="mw-p">Publié le ${fmtDate(d.published_at)} : <a href="/blog/${esc(d.published_slug)}" target="_blank">/blog/${esc(d.published_slug)}</a></div>`
+      body = `<div class="mw-p">Publié le ${fmtDate(d.published_at)} : <a href="/blog/${esc(d.published_slug)}" target="_blank">/blog/${esc(d.published_slug)}</a>${/\.html$/.test(d.published_slug || '') ? ' <span style="color:var(--muted)">(article du dépôt : en ligne après le déploiement Vercel, ≈ 1 min)</span>' : ''}</div>
+        ${d.previous_version || d.kind === 'nouvel' ? `<div class="mw-actions"><button class="mw-btn danger" data-act="unpublish">${d.kind === 'nouvel' ? 'Dépublier (retirer l\'article du site)' : 'Dépublier (revenir à la version précédente)'}</button></div>` : ''}`
+    } else if (d.status === 'depublie') {
+      body = `<div class="mw-p">Dépublié le ${fmtDate(d.unpublished_at)} : /blog/${esc(d.published_slug || '')}</div>`
     }
     return `<div class="mw-card" data-id="${d.id}">
       <h3>${esc(d.topic)}</h3>
@@ -125,15 +141,15 @@
   }
 
   function render(msg) {
-    const open = state.drafts.filter(d => !['publie', 'rejete'].includes(d.status))
-    const done = state.drafts.filter(d => ['publie', 'rejete'].includes(d.status))
+    const open = state.drafts.filter(d => !['publie', 'rejete', 'depublie'].includes(d.status))
+    const done = state.drafts.filter(d => ['publie', 'rejete', 'depublie'].includes(d.status))
     const paused = state.marcoStatus === 'paused'
     root.innerHTML = `
       <div class="mw-head"><h2>🧭 Marco — sujets et brouillons à valider</h2>
         <button class="mw-btn" id="mw-propose" title="Marco choisit un sujet (sans appel IA, rien n'est publié)">＋ Proposer un sujet</button>
         <span class="mw-status" id="mw-status"></span></div>
       ${msg ? `<div class="mw-block">${esc(msg)}</div>` : ''}
-      <div class="mw-note">Marco ne publie plus rien seul : chaque article passe par vos validations (sujet, réponses terrain, brouillon). La publication est refusée s'il reste un [À COMPLÉTER], une affirmation non étayée ou un sujet en doublon.
+      <div class="mw-note">Marco ne publie plus rien seul : chaque article passe par vos validations (sujet, réponses terrain, brouillon). Un brouillon bloqué est corrigé automatiquement par Marco (3 tentatives au plus, sans rien inventer) ; quand tous les contrôles passent, il est « Prêt à publier » et vous recevez un email. La publication reste refusée s'il reste une affirmation non étayée, un prix hors grille ou un sujet en doublon.
       ${paused ? '<br><b>Marco est en pause</b> : il ne rédige rien tant que vous n\'avez pas approuvé son premier sujet. L\'approbation du premier sujet le réactive.' : ''}
       ${state.pausedAll ? '<br><b>Pause générale active</b> : aucune étape IA ne tournera.' : ''}</div>
       ${open.length ? open.map(card).join('') : '<div class="empty-state" style="padding:18px">Aucun sujet en cours. Cliquez sur « Proposer un sujet ».</div>'}
@@ -177,12 +193,18 @@
     }).catch(() => {})
   }
 
-  async function task(id, action) {
-    const waits = { research: 'Marco cherche des sources fiables (1 à 2 minutes)…', draft: 'Marco rédige puis vérifie les faits (2 à 4 minutes)…', recheck: 'Vérification des faits…' }
+  async function task(id, action, round = 0) {
+    const waits = { research: 'Marco cherche des sources fiables (1 à 2 minutes)…', draft: 'Marco rédige puis vérifie les faits (2 à 4 minutes)…', recheck: 'Vérification des faits…', autofix: 'Marco corrige son brouillon puis revérifie les faits (2 à 4 minutes par tentative)…' }
     setStatus(waits[action])
     root.querySelectorAll('button').forEach(b => { b.disabled = true })
     const r = await API(`/api/agents/tasks?agent=blog-writer&action=${action}&id=${encodeURIComponent(id)}`, { method: 'POST' }).catch(() => ({ error: 'Erreur réseau ou délai dépassé — rechargez l\'onglet dans une minute' }))
-    if (r.error) alert(r.error)
+    if (r.error) { alert(r.error); return load() }
+    // Brouillon encore bloqué : Marco enchaîne seul la tentative suivante
+    // (3 au plus ; le cron du jour reprend si l'onglet est fermé).
+    if (['draft', 'recheck', 'autofix'].includes(action) && r.draft && canAutoFix(r.draft) && round < 4) {
+      state.drafts = state.drafts.map(d => d.id === r.draft.id ? r.draft : d); render()
+      return task(id, 'autofix', round + 1)
+    }
     load()
   }
 
@@ -199,9 +221,15 @@
     c.querySelectorAll('[data-f]').forEach(el => { payload[el.dataset.f] = el.value })
     if (a === 'answers') payload.answers = [...c.querySelectorAll('[data-answer]')].map(el => el.value)
     if (a === 'reject' && !confirm('Rejeter ce sujet ? Il restera dans l\'historique.')) return
-    if (a === 'publish' && !confirm('Publier cet article sur le site maintenant ?')) return
-    act(payload, a === 'publish' ? 'Publication…' : '…')
+    if (a === 'unpublish' && !confirm('Dépublier cet article ?')) return
+    act(payload, a === 'publish' ? 'Publication…' : a === 'unpublish' ? 'Dépublication…' : '…')
   })
+
+  // Lien de l'email (/admin/#blog) : ouvre directement l'onglet Blog.
+  if (location.hash === '#blog') {
+    const tabBtn = document.querySelector('[data-tab="blog"]')
+    if (tabBtn) setTimeout(() => tabBtn.click(), 0)
+  }
 
   window.MarcoWorkflow = { load }
 })()

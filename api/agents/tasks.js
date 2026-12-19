@@ -154,6 +154,8 @@ module.exports = async (req, res) => {
 //   research : sources fiables + 2-3 questions terrain (après approbation du sujet)
 //   draft : brouillon + vérification des faits + contrôle de doublon
 //   recheck : nouvelle vérification après modification du brouillon par Nordine
+//   autofix : correction automatique d'un brouillon bloqué (3 tentatives au plus)
+//   autofix-sweep (cron quotidien) : reprend les corrections laissées en cours
 // La publication se fait depuis /admin/ (api/admin/dashboard.js resource=marco).
 async function handleBlogWriter(req, res) {
   const supabase = getSupabase()
@@ -173,14 +175,26 @@ async function handleBlogWriter(req, res) {
       const out = await workflow.proposeTopic(supabase, { kind: req.query.kind === 'nouvel' || req.query.kind === 'amelioration' ? req.query.kind : null })
       return res.status(200).json(out.skipped ? { message: out.message } : { success: true, draft: out.draft, message: `Sujet proposé : « ${out.draft.topic} » — à approuver dans l'onglet Blog.` })
     }
-    if (!['research', 'draft', 'recheck'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
-    if (paused) return res.status(423).json({ error: 'Marco est en pause : approuvez son premier sujet dans l\'onglet Blog pour le réactiver.' })
+    if (!['research', 'draft', 'recheck', 'autofix', 'autofix-sweep'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
+    if (paused) {
+      if (isCronCall(req)) return res.status(200).json({ message: 'Marco est en pause — rien à faire.' })
+      return res.status(423).json({ error: 'Marco est en pause : approuvez son premier sujet dans l\'onglet Blog pour le réactiver.' })
+    }
+    const deadline = Date.now() + 280000
+    if (action === 'autofix-sweep') {
+      const { data: blocked } = await supabase.from('marco_drafts').select('*').eq('status', 'bloque').order('updated_at', { ascending: true }).limit(10)
+      const todo = (blocked || []).find(d => !(d.auto_fix && (d.auto_fix.arret || d.auto_fix.tentatives >= workflow.MAX_AUTO_FIX)))
+      if (!todo) return res.status(200).json({ message: 'Aucun brouillon à corriger.' })
+      const out = await workflow.autoFix(supabase, todo, { deadline })
+      return res.status(200).json({ message: `« ${out.draft.draft_title} » : ${out.draft.status === 'brouillon_pret' ? 'prêt à publier' : 'encore bloqué'}`, draft: out.draft })
+    }
     if (!req.query.id) return res.status(400).json({ error: 'id requis' })
     const draft = await workflow.getDraft(supabase, req.query.id)
     const marcoAgent = await getAgent(supabase, 'marco')
     const run = action === 'research' ? workflow.research(supabase, draft)
       : action === 'draft' ? workflow.writeDraft(supabase, draft, { instructions: instructionsPromptBlock(marcoAgent) })
-        : workflow.recheck(supabase, draft)
+        : action === 'autofix' ? workflow.autoFix(supabase, draft, { deadline })
+          : workflow.recheck(supabase, draft)
     try {
       return res.status(200).json(await run)
     } catch (e) {

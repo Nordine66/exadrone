@@ -1240,6 +1240,13 @@ async function handleMarco(req, res, supabase) {
       await logActivity(supabase, { agent: 'marco', kind: 'topic_rejected', summary: `Sujet rejeté par Nordine : « ${draft.topic} »`, meta: { draft_id: draft.id } })
       return res.status(200).json({ draft: data })
     }
+    if (body.action === 'unpublish') {
+      try {
+        return res.status(200).json(await workflow.unpublish(supabase, draft))
+      } catch (e) {
+        return res.status(409).json({ error: e.message })
+      }
+    }
     if (body.action === 'publish') {
       try {
         return res.status(200).json(await workflow.publish(supabase, draft))
