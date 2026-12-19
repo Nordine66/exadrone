@@ -161,6 +161,20 @@
     if (r.migrationMissing) alert(r.message)
     delete state.open[payload.id]
     load()
+    if (['propose', 'reject'].includes(payload.action)) refreshTopicsCounter()
+  }
+
+  // Le compteur « sujets restants » vient des stats chargées à l'ouverture de
+  // l'admin : on les recharge après une proposition ou un rejet (sujet proposé
+  // = plus « restant »).
+  function refreshTopicsCounter() {
+    API('/api/admin/stats').then(data => {
+      if (!data || data.error) return
+      window.__statsData = data
+      if (typeof updateTopicsRemainingLabel === 'function') updateTopicsRemainingLabel(data.pendingTopics?.length ?? null)
+      if (typeof renderTopics === 'function') renderTopics(data.pendingTopics || [])
+      const s = document.getElementById('s-topics'); if (s) s.textContent = data.pendingTopics?.length ?? '—'
+    }).catch(() => {})
   }
 
   async function task(id, action) {
