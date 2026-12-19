@@ -143,7 +143,8 @@ module.exports = async (req, res) => {
     case 'followup': return handleFollowup(req, res)
     case 'outreach': return handleOutreach(req, res)
     case 'alice': return handleAlice(req, res)
-    default: return res.status(400).json({ error: 'agent requis : blog-writer, followup, outreach ou alice' })
+    case 'margaux': return handleMargaux(req, res)
+    default: return res.status(400).json({ error: 'agent requis : blog-writer, followup, outreach, alice ou margaux' })
   }
 }
 
@@ -1218,6 +1219,52 @@ async function handleAlice(req, res) {
     return res.status(200).json(summary)
   } catch (e) {
     console.error('Alice error:', e)
+    return res.status(500).json({ error: e.message })
+  }
+}
+
+// ── Margaux (pipeline commercial) ────────────────────────────────────────────────
+// action=daily (cron 06:30 UTC) : synchronise les affaires, détecte ce qui
+// attend Nordine, prépare les brouillons, un seul email s'il y a quelque chose.
+// action=weekly (cron lundi 06:45 UTC) : analyse de la semaine passée, stockée.
+// ?dry_run=1 : rien n'est écrit, aucun email. Margaux ne contacte jamais un client.
+async function handleMargaux(req, res) {
+  const supabase = getSupabase()
+  if (await isAgentBlocked(supabase, 'margaux')) return res.status(200).json({ message: 'Margaux est en pause — aucune routine.' })
+  const dryRun = req.query.dry_run === '1'
+  const action = req.query.action === 'weekly' ? 'weekly' : 'daily'
+  try {
+    if (action === 'weekly') {
+      const { runWeeklyReport } = require('../../lib/margaux/weekly')
+      const r = await runWeeklyReport({ supabase, dryRun })
+      await logActivity(supabase, { agent: 'margaux', kind: 'weekly_report', summary: `Analyse de la semaine du ${r.period_start} au ${r.period_end}${dryRun ? ' (essai, non enregistrée)' : ''}${r.report_check ? ' — chiffres à vérifier' : ''}`, meta: { dryRun, check: r.report_check } })
+      return res.status(200).json({ period_start: r.period_start, period_end: r.period_end, report: r.report, report_check: r.report_check, dry_run: dryRun })
+    }
+    const { syncDeals } = require('../../lib/margaux/sync')
+    const { runDailyRoutine } = require('../../lib/margaux/routine')
+    const { getAgent } = require('../../lib/settings')
+    const agent = await getAgent(supabase, 'margaux')
+    const sync = await syncDeals(supabase, { dryRun })
+    const sendEmail = async ({ subject, html }) => {
+      if (!process.env.RESEND_API_KEY || !process.env.NOTIFICATION_EMAIL) throw new Error('RESEND_API_KEY ou NOTIFICATION_EMAIL manquant')
+      const { Resend } = require('resend')
+      const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
+        from: 'Margaux - Exadrone Enterprise <contact@exadrone-enterprise.com>',
+        to: process.env.NOTIFICATION_EMAIL, // Nordine uniquement, jamais un client
+        subject, html
+      })
+      if (error) throw new Error(error.message || 'Resend error')
+    }
+    const r = await runDailyRoutine({ supabase, dryRun, maxDrafts: Number(agent?.config?.max_drafts_per_day) || 15, sendEmail: isCronCall(req) ? sendEmail : null })
+    const { email, items, ...summary } = r
+    await logActivity(supabase, {
+      agent: 'margaux', kind: 'pipeline_routine',
+      summary: `Routine pipeline${dryRun ? ' (essai sans écriture)' : ''} : ${sync.created} nouvelle(s) affaire(s), ${summary.detected} action(s) détectée(s), ${summary.drafted} brouillon(s), ${summary.open} action(s) ouvertes, email ${summary.email_sent ? 'envoyé' : 'non envoyé'}`,
+      meta: { sync: { candidates: sync.candidates, created: sync.created, warnings: sync.warnings }, ...summary }
+    })
+    return res.status(200).json({ sync: { candidates: sync.candidates, created: sync.created, warnings: sync.warnings }, ...summary })
+  } catch (e) {
+    console.error('Margaux error:', e)
     return res.status(500).json({ error: e.message })
   }
 }

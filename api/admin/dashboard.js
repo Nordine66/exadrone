@@ -36,6 +36,7 @@ module.exports = async (req, res) => {
     case 'tenders': return handleTenders(req, res, supabase)
     case 'marco': return handleMarco(req, res, supabase)
     case 'seo': return handleSeo(req, res, supabase)
+    case 'margaux': return handleMargaux(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -1343,4 +1344,145 @@ async function pendingTopicsList(supabase) {
   const remaining = await require('../../lib/marco/workflow').remainingPlanTopics(supabase)
   if (remaining) return { data: remaining.map(t => ({ id: t.id, topic: t.topic, target_keyword: t.target_keyword, status: t.status, priority: t.priority, kind: t.kind })), error: null }
   return supabase.from('blog_topics').select('id,topic,target_keyword,status').eq('status', 'pending').order('created_at', { ascending: true }).limit(500)
+}
+
+// ── Margaux : pipeline (onglet « Pipeline ») et KPI (onglet « KPI ») ─────────────
+// Migration 019. Margaux ne contacte personne : ici seulement les lectures et
+// les décisions de Nordine (affaires, étapes, actions faites, coûts saisis).
+const MIGRATION_019 = 'Migration 019 non exécutée dans Supabase : le pipeline de Margaux n\'est pas encore disponible.'
+const missing019 = (error) => error && /deals|deal_events|margaux_|channel_costs|claude_usage|does not exist|schema cache/i.test(error.message || '')
+const DEAL_FIELDS = ['title', 'channel', 'company_type', 'contact_name', 'contact_email', 'contact_phone', 'service', 'city', 'department', 'amount_ht', 'next_action', 'next_action_due', 'notes', 'quote_id', 'merged_into', 'lead_at', 'first_reply_at', 'quote_sent_at']
+
+function cleanDealFields(body, M) {
+  const out = {}
+  for (const k of DEAL_FIELDS) {
+    if (body[k] === undefined) continue
+    let v = body[k] === '' ? null : body[k]
+    if (k === 'channel' && !M.CHANNELS[v]) throw new Error('canal invalide')
+    if (k === 'company_type' && v !== null && !M.COMPANY_TYPES.includes(v)) throw new Error('type invalide')
+    if (k === 'service' && v !== null && !M.SERVICES.includes(v)) throw new Error('prestation invalide')
+    if (k === 'amount_ht' && v !== null) { v = Number(String(v).replace(/\s/g, '').replace(',', '.')); if (!Number.isFinite(v) || v < 0) throw new Error('montant invalide') }
+    if (k === 'next_action_due' && v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('date invalide')
+    if (['lead_at', 'first_reply_at', 'quote_sent_at'].includes(k) && v !== null && isNaN(new Date(v))) throw new Error('date invalide')
+    if (typeof v === 'string') v = v.slice(0, k === 'notes' ? 10000 : 300)
+    out[k] = v
+  }
+  return out
+}
+
+async function handleMargaux(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const M = require('../../lib/margaux/constants')
+  const meta = { stages: M.STAGES, lostReasons: M.LOST_REASONS, companyTypes: M.COMPANY_TYPES, channels: M.CHANNELS, manualChannels: M.MANUAL_CHANNELS, services: M.SERVICES, actionKinds: M.ACTION_KINDS }
+  const { view, id } = req.query || {}
+  const now = new Date().toISOString()
+  try {
+    if (req.method === 'GET' && view === 'kpi') {
+      const { computeKpis } = require('../../lib/margaux/kpi')
+      const { loadCostContext } = require('../../lib/margaux/weekly')
+      const kind = req.query.period === 'month' ? 'month' : 'week'
+      const offset = Math.max(-24, Math.min(0, Number(req.query.offset) || 0))
+      const [{ data: deals, error }, ctx, { data: reports }] = await Promise.all([
+        supabase.from('deals').select('channel, stage, amount_ht, lead_at, first_reply_at, quote_sent_at, signed_at, merged_into').is('merged_into', null).limit(10000),
+        loadCostContext(supabase),
+        supabase.from('margaux_reports').select('id, period_start, period_end, report, report_check, dry_run, model, created_at').order('created_at', { ascending: false }).limit(12)
+      ])
+      if (missing019(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019 })
+      if (error) return res.status(500).json({ error: error.message })
+      return res.status(200).json({ kpi: computeKpis(deals || [], { kind, offset, ...ctx }), costs: ctx.costs, reports: reports || [], meta })
+    }
+    if (req.method === 'GET') {
+      if (req.query.sync === '1') {
+        const { syncDeals } = require('../../lib/margaux/sync')
+        try { await syncDeals(supabase) } catch (e) { if (missing019(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019, meta }); throw e }
+      }
+      const [{ data: deals, error }, { data: actions }, { data: quotes }, { data: agent }] = await Promise.all([
+        supabase.from('deals').select('*').is('merged_into', null).order('lead_at', { ascending: false }).limit(1500),
+        supabase.from('margaux_actions').select('*').eq('status', 'à faire').order('created_at', { ascending: false }).limit(500),
+        supabase.from('custom_quotes').select('id, number, client, total_ht, created_at').order('created_at', { ascending: false }).limit(300),
+        supabase.from('agents').select('status').eq('slug', 'margaux').single()
+      ])
+      if (missing019(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019, meta })
+      if (error) return res.status(500).json({ error: error.message })
+      return res.status(200).json({ deals: deals || [], actions: actions || [], quotes: quotes || [], margauxStatus: agent?.status || null, meta })
+    }
+    if (req.method === 'PATCH') {
+      if (!id) return res.status(400).json({ error: 'id requis' })
+      const update = cleanDealFields(req.body || {}, M)
+      if (update.merged_into === id) return res.status(400).json({ error: 'Une affaire ne peut pas être fusionnée avec elle-même' })
+      update.updated_at = now
+      const { error } = await supabase.from('deals').update(update).eq('id', id)
+      if (error) return res.status(500).json({ error: error.message })
+      // Lier un devis : l'affaire créée automatiquement pour ce devis devient un doublon.
+      if (update.quote_id) await supabase.from('deals').update({ merged_into: id, updated_at: now }).eq('source', 'custom_quote').eq('source_id', String(update.quote_id)).neq('id', id).is('merged_into', null)
+      return res.status(200).json({ ok: true })
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    const body = req.body || {}
+
+    if (body.action === 'create') {
+      const fields = cleanDealFields(body, M)
+      if (!fields.title) return res.status(400).json({ error: 'Titre requis' })
+      if (!M.MANUAL_CHANNELS.includes(fields.channel)) return res.status(400).json({ error: 'Canal de saisie manuelle invalide' })
+      const { data, error } = await supabase.from('deals').insert({ ...fields, source: 'manual', source_id: null, stage: 'Nouveau', lead_at: fields.lead_at || now, stage_changed_at: now }).select('id').single()
+      if (error) return res.status(missing019(error) ? 200 : 500).json({ error: missing019(error) ? MIGRATION_019 : error.message })
+      await supabase.from('deal_events').insert({ deal_id: data.id, from_stage: null, to_stage: 'Nouveau', note: 'Saisie manuelle' })
+      await logActivity(supabase, { agent: 'margaux', kind: 'admin_action', summary: `Affaire ajoutée à la main : « ${fields.title.slice(0, 120)} » (${M.CHANNELS[fields.channel]})` })
+      return res.status(200).json({ id: data.id })
+    }
+
+    if (body.action === 'stage') {
+      const { data: deal, error } = await supabase.from('deals').select('*').eq('id', body.id).single()
+      if (error || !deal) return res.status(404).json({ error: 'Affaire introuvable' })
+      const stage = body.stage
+      if (!M.STAGES.includes(stage)) return res.status(400).json({ error: 'étape invalide' })
+      if (stage === 'Perdu' && !M.LOST_REASONS.includes(body.lost_reason)) return res.status(400).json({ error: 'Motif de perte obligatoire' })
+      const at = body.date && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? new Date(`${body.date}T12:00:00Z`).toISOString() : now
+      const update = { stage, stage_changed_at: at, updated_at: now }
+      if (M.STAGE_DATE[stage]) update[M.STAGE_DATE[stage]] = at
+      if (deal.stage === 'Nouveau' && stage !== 'Nouveau' && !deal.first_reply_at) update.first_reply_at = at
+      if (stage === 'Perdu') { update.lost_reason = body.lost_reason; update.lost_detail = body.lost_detail ? String(body.lost_detail).slice(0, 500) : null }
+      else update.lost_reason = null
+      const { error: e2 } = await supabase.from('deals').update(update).eq('id', deal.id)
+      if (e2) return res.status(500).json({ error: e2.message })
+      await supabase.from('deal_events').insert({ deal_id: deal.id, from_stage: deal.stage, to_stage: stage, note: stage === 'Perdu' ? `Motif : ${body.lost_reason}${body.lost_detail ? ` — ${String(body.lost_detail).slice(0, 300)}` : ''}` : null })
+      return res.status(200).json({ ok: true })
+    }
+
+    if (body.action === 'action-done' || body.action === 'action-ignore') {
+      const { data: act, error } = await supabase.from('margaux_actions').select('*').eq('id', body.action_id).single()
+      if (error || !act) return res.status(404).json({ error: 'Action introuvable' })
+      const done = body.action === 'action-done'
+      await supabase.from('margaux_actions').update({ status: done ? 'fait' : 'ignoré', done_at: now }).eq('id', act.id)
+      if (done) {
+        const { data: deal } = await supabase.from('deals').select('id, stage, first_reply_at').eq('id', act.deal_id).single()
+        if (deal && act.kind === 'lead_sans_reponse_24h' && !deal.first_reply_at) await supabase.from('deals').update({ first_reply_at: now, updated_at: now }).eq('id', deal.id)
+        if (deal && act.kind === 'devis_sans_relance_5j') {
+          await supabase.from('deals').update({ followed_up_at: now, ...(deal.stage === 'Devis envoyé' ? { stage: 'Relancé', stage_changed_at: now } : {}), updated_at: now }).eq('id', deal.id)
+          if (deal.stage === 'Devis envoyé') await supabase.from('deal_events').insert({ deal_id: deal.id, from_stage: 'Devis envoyé', to_stage: 'Relancé', note: 'Relance faite (action de Margaux marquée comme faite)' })
+        }
+      }
+      return res.status(200).json({ ok: true })
+    }
+
+    if (body.action === 'history') {
+      const { data, error } = await supabase.from('deal_events').select('from_stage, to_stage, note, created_at').eq('deal_id', body.id).order('created_at', { ascending: true }).limit(100)
+      if (error) return res.status(500).json({ error: error.message })
+      return res.status(200).json({ events: data || [] })
+    }
+
+    if (body.action === 'cost') {
+      if (!M.CHANNELS[body.channel]) return res.status(400).json({ error: 'canal invalide' })
+      if (!/^\d{4}-\d{2}$/.test(String(body.month || ''))) return res.status(400).json({ error: 'mois invalide (AAAA-MM)' })
+      const amount = Number(String(body.amount_eur).replace(/\s/g, '').replace(',', '.'))
+      if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: 'montant invalide' })
+      const { error } = await supabase.from('channel_costs').upsert({ channel: body.channel, month: `${body.month}-01`, amount_eur: amount, note: body.note ? String(body.note).slice(0, 300) : null }, { onConflict: 'channel,month' })
+      if (error) return res.status(500).json({ error: missing019(error) ? MIGRATION_019 : error.message })
+      return res.status(200).json({ ok: true })
+    }
+    return res.status(400).json({ error: 'action inconnue' })
+  } catch (e) {
+    if (missing019(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019, meta })
+    return res.status(400).json({ error: e.message })
+  }
 }
