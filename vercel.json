@@ -107,6 +107,7 @@
     { "source": "/blog/perche-telescopique-de-nettoyage-jusquou-peut-on-aller-pour-", "destination": "/blog/lance-perche-a-eau-pure-avantages-et-limites-pour-le-nettoya", "statusCode": 301 },
     { "source": "/blog/nettoyage-bardage-drone-btp-entreprises", "destination": "/blog/bardage-par-drone.html", "statusCode": 301 },
     { "source": "/blog/renovation-immobiliere-pourquoi-les-entreprises-btp-sous-tra", "destination": "/blog/sous-traitance-drone-renovation-facade.html", "statusCode": 301 },
+    { "source": "/blog/photogrammetrie-par-drone-comment-obtenir-un-releve-3d-preci", "destination": "/blog/photogrammetrie-par-drone.html", "statusCode": 301 },
     { "source": "/blog/bardage-par-drone", "destination": "/blog/bardage-par-drone.html", "permanent": true },
     { "source": "/blog/cahier-des-charges-marche-public-nettoyage-facade-drone", "destination": "/blog/cahier-des-charges-marche-public-nettoyage-facade-drone.html", "permanent": true },
     { "source": "/blog/cartographie-par-drone-batiment", "destination": "/blog/cartographie-par-drone-batiment.html", "permanent": true },
