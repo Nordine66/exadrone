@@ -15,6 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <style>
+    td.n,th.n{text-align:right;padding:3px 6px}
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
     :root{
       --bg:#0a0d13;--surface:#12161f;--surface2:#181e2a;--surface3:#1f2635;
@@ -1025,7 +1026,7 @@ function loadAgentHealth() {
     const h1 = q.hugo?.relance1 || {}, h2 = q.hugo?.relance2 || {}
     document.getElementById('health-audit').innerHTML = `
       <div><strong>Depuis le ${fmtDate(data.since)}</strong> — emails en échec : ${kv(a.failedByAgent)} · emails envoyés : ${kv(a.sentByAgent)} · emails suspects (vides ou génériques) : <strong>${(a.suspiciousEmails || []).length}</strong> · articles publiés : <strong>${(a.articlesPublished || []).length}</strong> · demandes captées par Victoria : <strong>${a.chatbotLeads ?? 0}</strong></div>
-      <div style="margin-top:8px"><strong>File d'attente si on réactive</strong> — Chloé : ${q.chloe?.pending ?? '—'} prospects en attente, ${q.chloe?.dailyLimit ?? '—'}/jour max. Hugo : ${h1.due ?? '—'} relance(s) n°1 et ${h2.due ?? '—'} relance(s) n°2 dues (${(h1.unsubscribedSkipped || 0) + (h2.unsubscribedSkipped || 0)} désinscrit(s) écarté(s)), plafond ${q.hugo?.dailyLimit ?? '—'}/jour → environ ${q.hugo?.daysToClear ?? '—'} jour(s) pour tout écouler.<br>⏱️ Relances expirées (prévues il y a plus de ${q.hugo?.expiryDays ?? 10} jours, jamais envoyées, rien n'est supprimé) : <strong>${q.hugo?.totalExpired ?? '—'}</strong>${q.hugo?.markedExpired == null ? ' (migration 014 non exécutée : elles ne partent pas, mais le marquage attend la migration)' : ` — dont ${q.hugo.markedExpired} déjà marquée(s) « expirée » en base`}.${q.error ? ` <span style="color:var(--red)">${esc(q.error)}</span>` : ''}</div>`
+      <div style="margin-top:8px"><strong>File d'attente si on réactive</strong> — Chloé : ${q.chloe?.pending ?? '—'} prospects en attente, ${q.chloe?.dailyLimit ?? '—'}/jour max. Hugo : ${h1.due ?? '—'} relance(s) n°1 et ${h2.due ?? '—'} relance(s) n°2 dues (${(h1.unsubscribedSkipped || 0) + (h2.unsubscribedSkipped || 0)} désinscrit(s) écarté(s)), plafond ${q.hugo?.dailyLimit ?? '—'}/jour → environ ${q.hugo?.daysToClear ?? '—'} jour(s) pour tout écouler.<br>⏱️ Relances expirées (prévues il y a plus de ${q.hugo?.expiryDays ?? 10} jours, jamais envoyées, rien n'est supprimé) : <strong>${q.hugo?.totalExpired ?? '—'}</strong>${q.hugo?.markedExpired == null ? ' (migration 014 non exécutée : elles ne partent pas, mais le marquage attend la migration)' : ` — dont ${q.hugo.markedExpired} déjà marquée(s) « expirée » en base`}.${hugoPreview(q.hugo)}${q.error ? ` <span style="color:var(--red)">${esc(q.error)}</span>` : ''}</div>`
   })
 }
 
@@ -1894,6 +1895,17 @@ document.getElementById('refresh-btn').addEventListener('click', () => {
 // its "Gratuit" counterpart — shared with admin/devis-editor.js and admin/toitures.js
 function costPill(estimate) { return `<span class="cost-pill" title="Utilise vos crédits Anthropic (montant estimé)">€ ${esc(estimate)}</span>` }
 function freePill() { return '<span class="free-pill" title="Aucun coût">Gratuit</span>' }
+// Hugo: read-only preview of the 10-day rule (computed by the dashboard API,
+// no row is modified — expired relances are only marked when Hugo runs).
+function hugoPreview(h) {
+  if (!h || !h.relance1) return ''
+  const line = (label, r) => r ? `<tr><td>${label}</td><td class="n">${r.waiting}</td><td class="n"><strong style="color:var(--red)">${r.expired}</strong></td><td class="n"><strong style="color:var(--green)">${r.sendable}</strong> <span style="color:var(--muted)">(${r.due} dues maintenant, ${r.notDue} plus tard)</span></td><td class="n">${r.unsubscribedSkipped}</td><td class="n">${r.noSend}</td></tr>` : ''
+  return `<div style="margin-top:10px"><strong>Aperçu Hugo, en lecture seule</strong> (règle des ${h.expiryDays} jours, relance prévue ${h.delayDays} jours après le dernier email ; aucune ligne n'est modifiée)
+    <table style="width:100%;border-collapse:collapse;font-size:.8rem;margin-top:6px"><tr style="color:var(--muted)"><th style="text-align:left">Relance</th><th class="n">En attente</th><th class="n">Expireraient</th><th class="n">Encore envoyables</th><th class="n">Désinscrits</th><th class="n">Sans email envoyé</th></tr>
+    ${line('n°1', h.relance1)}${line('n°2', h.relance2)}
+    <tr><td><strong>Total</strong></td><td class="n">${(h.relance1.waiting || 0) + (h.relance2?.waiting || 0)}</td><td class="n"><strong>${h.totalExpired}</strong></td><td class="n"><strong>${h.totalSendable}</strong></td><td></td><td></td></tr></table>
+    <div style="color:var(--muted);font-size:.76rem;margin-top:4px">À ${h.dailyLimit} relances par jour, les ${h.totalSendable} envoyables prendraient environ ${Math.ceil(h.totalSendable / Math.max(1, h.dailyLimit))} jour(s), en commençant par celles qui sont dues.</div></div>`
+}
 function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') }
 function fmtDate(iso) { if (!iso) return '—'; return new Date(iso).toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) }
 function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '🌡️ Tiède' : '❄️ Froid' }
