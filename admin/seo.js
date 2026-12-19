@@ -29,6 +29,15 @@
   document.head.appendChild(css)
 
   const n = (v) => v == null ? '—' : Number(v).toLocaleString('fr-FR')
+  // City-page rule: alert only, never create a page (plan SEO, étape 3.3).
+  const cityCard = (cities) => {
+    const alerts = cities.filter(c => c.alert)
+    const rows = cities.slice(0, 12).map(c => `<tr><td>${esc(c.city)}${c.alert ? ' <strong style="color:var(--red)">⚠ seuil atteint</strong>' : ''}${c.page ? ` <span style="color:var(--muted)">(page existante ${esc(c.page)})</span>` : ''}</td><td class="n">${n(c.impressions)}</td><td>${c.queries.map(x => esc(x.cle)).join(' · ')}</td></tr>`).join('')
+    return `<div class="seo-card"><h3>Villes : règle des 50 impressions</h3>
+      ${alerts.length ? `<p style="margin:0 0 8px"><strong>${alerts.length} ville(s) ont atteint le seuil :</strong> ${alerts.map(a => esc(a.city)).join(', ')}. Décidez s'il faut une page : rien n'est créé automatiquement.</p>` : '<p style="margin:0 0 8px">Aucune ville sans page n\'a atteint 50 impressions.</p>'}
+      ${rows ? `<table class="seo-t"><tr><th>Ville</th><th class="n">Impressions</th><th>Requêtes</th></tr>${rows}</table>` : ''}
+      <div class="seo-note" style="margin-top:8px">Règle : 50 impressions sur 3 mois pour les requêtes qui contiennent la ville. Exportez « 3 derniers mois » dans Search Console.</div></div>`
+  }
   const pos = (v) => v == null ? '—' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 1 })
   // Position: lower is better
   const delta = (now, before, lowerIsBetter = false) => {
@@ -80,7 +89,8 @@
       </div>
       <div class="seo-note" style="margin:-8px 0 12px">${esc(B.nonBrand.note)}</div>
       <div class="seo-card"><h3>Principales requêtes hors marque</h3>${table(q.nonBrand.top)}</div>
-      ${q.local.top.length ? `<div class="seo-card"><h3>Requêtes locales</h3>${table(q.local.top)}</div>` : ''}`
+      ${q.local.top.length ? `<div class="seo-card"><h3>Requêtes locales</h3>${table(q.local.top)}</div>` : ''}
+      ${cityCard(q.cities || [])}`
       : '<div class="seo-note" style="margin-bottom:18px">Aucun export « Requêtes » importé.</div>'}
 
       <h3 style="font-family:var(--font);font-size:1rem;margin:0 0 10px">Pages qui vendent ${p ? `<span style="font-weight:400;color:var(--muted);font-size:.8rem">— ${esc(p.period_label || 'export du ' + fmtDate(p.imported_at))}</span>` : ''}</h3>
