@@ -10,6 +10,7 @@ delete process.env.RESEND_API_KEY
 delete process.env.NOTIFICATION_EMAIL
 process.env.CLAUDE_ALERTS = 'off'
 process.env.CRON_SECRET = 'dry'
+process.env.UNSUBSCRIBE_SECRET = 'dry-run-unsubscribe' // test-only: signs the unsubscribe link of the simulated email
 process.env.SUPABASE_URL = process.env.SUPABASE_URL_TEST || 'http://127.0.0.1:9' // never reached: fake client below
 process.env.SUPABASE_SERVICE_KEY = 'dry-run'
 
