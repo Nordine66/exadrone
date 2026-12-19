@@ -20,6 +20,10 @@
   },
   "crons": [
     {
+      "path": "/api/agents/tasks?agent=blog-writer&action=weekly",
+      "schedule": "0 8 * * 1"
+    },
+    {
       "path": "/api/agents/tasks?agent=outreach&action=send-batch&slot=6",
       "schedule": "5 6 * * *"
     },
@@ -79,24 +83,41 @@
     { "source": "/blog/index.html", "destination": "/blog", "permanent": true },
     { "source": "/tarifs.html", "destination": "/tarifs", "permanent": true },
     { "source": "/faq.html", "destination": "/faq", "permanent": true },
+    { "source": "/nettoyage-bardage.html", "destination": "/nettoyage-bardage", "permanent": true },
+    { "source": "/inspection-toiture.html", "destination": "/inspection-toiture", "permanent": true },
+    { "source": "/cartographie-drone.html", "destination": "/cartographie-drone", "permanent": true },
+    { "source": "/nettoyage-drone-perpignan.html", "destination": "/nettoyage-drone-perpignan", "permanent": true },
+    { "source": "/nettoyage-drone-paris.html", "destination": "/nettoyage-drone-paris", "permanent": true },
+    { "source": "/blog/nettoyage-toiture-drone-vs-traditionnel.html", "destination": "/blog/nettoyage-toiture-par-drone-avantages.html", "statusCode": 301 },
+    { "source": "/blog/nettoyage-toiture-drone-vs-traditionnel", "destination": "/blog/nettoyage-toiture-par-drone-avantages.html", "statusCode": 301 },
+    { "source": "/blog/toitures-inaccessibles-le-drone-comme-seule-solution-de-nett", "destination": "/blog/nettoyer-une-toiture-sans-monter-dessus-les-methodes-possibl", "statusCode": 301 },
+    { "source": "/blog/nettoyage-de-toiture-par-drone-comment-les-gestionnaires-dac", "destination": "/blog/drone-nettoyage-toiture-copropriete-nacelle", "statusCode": 301 },
+    { "source": "/blog/mousse-toiture-degats-traitement.html", "destination": "/blog/traitement-anti-mousse-de-toiture-quand-et-comment-lapplique", "statusCode": 301 },
+    { "source": "/blog/mousse-toiture-degats-traitement", "destination": "/blog/traitement-anti-mousse-de-toiture-quand-et-comment-lapplique", "statusCode": 301 },
+    { "source": "/blog/prix-nettoyage-facade-par-drone.html", "destination": "/tarifs", "statusCode": 301 },
+    { "source": "/blog/prix-nettoyage-facade-par-drone", "destination": "/tarifs", "statusCode": 301 },
+    { "source": "/blog/nettoyage-de-facades-de-batiments-publics-par-drone-le-choix", "destination": "/blog/nettoyage-de-facades-pour-les-mairies-et-communes-cadre-regl", "statusCode": 301 },
+    { "source": "/blog/maintenance-batiments-publics-drone.html", "destination": "/blog/nettoyage-de-facades-pour-les-mairies-et-communes-cadre-regl", "statusCode": 301 },
+    { "source": "/blog/maintenance-batiments-publics-drone", "destination": "/blog/nettoyage-de-facades-pour-les-mairies-et-communes-cadre-regl", "statusCode": 301 },
+    { "source": "/blog/marche-public-nettoyage-drone-collectivites.html", "destination": "/marches-publics.html", "statusCode": 301 },
+    { "source": "/blog/marche-public-nettoyage-drone-collectivites", "destination": "/marches-publics.html", "statusCode": 301 },
+    { "source": "/blog/nettoyage-de-facade-par-drone-vs-echafaudage-comparatif-cout", "destination": "/blog/drone-vs-nacelle-echafaudage-comparatif-couts-securite.html", "statusCode": 301 },
+    { "source": "/blog/perche-telescopique-de-nettoyage-jusquou-peut-on-aller-pour-", "destination": "/blog/lance-perche-a-eau-pure-avantages-et-limites-pour-le-nettoya", "statusCode": 301 },
+    { "source": "/blog/nettoyage-bardage-drone-btp-entreprises", "destination": "/blog/bardage-par-drone.html", "statusCode": 301 },
+    { "source": "/blog/renovation-immobiliere-pourquoi-les-entreprises-btp-sous-tra", "destination": "/blog/sous-traitance-drone-renovation-facade.html", "statusCode": 301 },
     { "source": "/blog/bardage-par-drone", "destination": "/blog/bardage-par-drone.html", "permanent": true },
     { "source": "/blog/cahier-des-charges-marche-public-nettoyage-facade-drone", "destination": "/blog/cahier-des-charges-marche-public-nettoyage-facade-drone.html", "permanent": true },
     { "source": "/blog/cartographie-par-drone-batiment", "destination": "/blog/cartographie-par-drone-batiment.html", "permanent": true },
     { "source": "/blog/drone-btp-cartographie-aerienne-majors-secteur", "destination": "/blog/drone-btp-cartographie-aerienne-majors-secteur.html", "permanent": true },
     { "source": "/blog/drone-vs-nacelle-echafaudage-comparatif-couts-securite", "destination": "/blog/drone-vs-nacelle-echafaudage-comparatif-couts-securite.html", "permanent": true },
     { "source": "/blog/inspection-toiture-par-drone", "destination": "/blog/inspection-toiture-par-drone.html", "permanent": true },
-    { "source": "/blog/maintenance-batiments-publics-drone", "destination": "/blog/maintenance-batiments-publics-drone.html", "permanent": true },
-    { "source": "/blog/marche-public-nettoyage-drone-collectivites", "destination": "/blog/marche-public-nettoyage-drone-collectivites.html", "permanent": true },
-    { "source": "/blog/mousse-toiture-degats-traitement", "destination": "/blog/mousse-toiture-degats-traitement.html", "permanent": true },
     { "source": "/blog/nettoyage-facade-par-drone-avantages-cout", "destination": "/blog/nettoyage-facade-par-drone-avantages-cout.html", "permanent": true },
     { "source": "/blog/nettoyage-panneaux-solaires-par-drone", "destination": "/blog/nettoyage-panneaux-solaires-par-drone.html", "permanent": true },
-    { "source": "/blog/nettoyage-toiture-drone-vs-traditionnel", "destination": "/blog/nettoyage-toiture-drone-vs-traditionnel.html", "permanent": true },
     { "source": "/blog/nettoyage-toiture-par-drone-avantages", "destination": "/blog/nettoyage-toiture-par-drone-avantages.html", "permanent": true },
     { "source": "/blog/panneaux-solaires-sales-perte-rendement", "destination": "/blog/panneaux-solaires-sales-perte-rendement.html", "permanent": true },
     { "source": "/blog/perche-nacelle-cordiste-drone-nettoyage-hauteur", "destination": "/blog/perche-nacelle-cordiste-drone-nettoyage-hauteur.html", "permanent": true },
     { "source": "/blog/photogrammetrie-chantier-btp-drone", "destination": "/blog/photogrammetrie-chantier-btp-drone.html", "permanent": true },
     { "source": "/blog/photogrammetrie-par-drone", "destination": "/blog/photogrammetrie-par-drone.html", "permanent": true },
-    { "source": "/blog/prix-nettoyage-facade-par-drone", "destination": "/blog/prix-nettoyage-facade-par-drone.html", "permanent": true },
     { "source": "/blog/sous-traitance-drone-renovation-facade", "destination": "/blog/sous-traitance-drone-renovation-facade.html", "permanent": true },
     { "source": "/cgv", "destination": "/cgv.html", "permanent": true },
     { "source": "/collectivites-territoriales", "destination": "/collectivites-territoriales.html", "permanent": true },
@@ -128,6 +149,26 @@
     {
       "source": "/faq",
       "destination": "/faq.html"
+    },
+    {
+      "source": "/nettoyage-bardage",
+      "destination": "/nettoyage-bardage.html"
+    },
+    {
+      "source": "/inspection-toiture",
+      "destination": "/inspection-toiture.html"
+    },
+    {
+      "source": "/cartographie-drone",
+      "destination": "/cartographie-drone.html"
+    },
+    {
+      "source": "/nettoyage-drone-perpignan",
+      "destination": "/nettoyage-drone-perpignan.html"
+    },
+    {
+      "source": "/nettoyage-drone-paris",
+      "destination": "/nettoyage-drone-paris.html"
     },
     {
       "source": "/sitemap.xml",

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cartographie par drone : chantier, relevé de toiture, 3D | Exadrone Enterprise</title>
+<meta name="description" content="Cartographie par drone de chantiers et de bâtiments, relevé de toiture sans monter sur le toit, modèle 3D : mesures de surfaces et de volumes par photogrammétrie. Devis sur demande.">
+<link rel="canonical" href="https://exadrone-enterprise.com/cartographie-drone">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Exadrone Enterprise">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:title" content="Cartographie par drone : chantier, relevé de toiture, 3D | Exadrone Enterprise">
+<meta property="og:description" content="Cartographie par drone de chantiers et de bâtiments, relevé de toiture sans monter sur le toit, modèle 3D : mesures de surfaces et de volumes par photogrammétrie. Devis sur demande.">
+<meta property="og:url" content="https://exadrone-enterprise.com/cartographie-drone">
+<meta property="og:image" content="https://exadrone-enterprise.com/images/blog/cover-cartographie-batiment.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cartographie par drone : chantier, relevé de toiture, 3D | Exadrone Enterprise">
+<meta name="twitter:description" content="Cartographie par drone de chantiers et de bâtiments, relevé de toiture sans monter sur le toit, modèle 3D : mesures de surfaces et de volumes par photogrammétrie. Devis sur demande.">
+<meta name="twitter:image" content="https://exadrone-enterprise.com/images/blog/cover-cartographie-batiment.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500&display=swap"></noscript>
+<link rel="stylesheet" href="/styles.css?v=20261002">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "@id": "https://exadrone-enterprise.com/cartographie-drone#service",
+  "name": "Cartographie et relevé par drone",
+  "serviceType": "Cartographie aérienne et photogrammétrie",
+  "description": "Cartographie par drone de chantiers et de bâtiments, relevé de toiture et modèle 3D par photogrammétrie.",
+  "provider": {
+    "@type": "ProfessionalService",
+    "name": "Exadrone Enterprise",
+    "@id": "https://exadrone-enterprise.com/#business"
+  },
+  "areaServed": {
+    "@type": "Country",
+    "name": "France"
+  },
+  "url": "https://exadrone-enterprise.com/cartographie-drone"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Accueil",
+      "item": "https://exadrone-enterprise.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Cartographie par drone",
+      "item": "https://exadrone-enterprise.com/cartographie-drone"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Qu'est-ce qu'une cartographie par drone ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Le drone prend une série de photos aériennes qui se recouvrent ; un logiciel de photogrammétrie les assemble en une image à l'échelle du site (orthophotographie) ou en modèle 3D, sur lesquels on peut mesurer des distances, des surfaces ou des volumes."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "À quoi sert une cartographie de chantier ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "À suivre l'avancement des travaux, mesurer des surfaces et des volumes (terrassement, stocks), documenter l'état d'un site à une date donnée et partager une vue à jour avec tous les intervenants."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Peut-on faire un relevé de toiture par drone ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui : le relevé donne les surfaces et la géométrie de la toiture sans monter dessus, ce qui sert à chiffrer un nettoyage, des travaux de couverture ou une installation solaire."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<div class="cursor-ring" id="cursorRing"></div>
+<div class="grain"></div>
+<canvas class="ambient-canvas" id="ambientCanvas" aria-hidden="true"></canvas>
+<div class="ambient-hotspots" aria-hidden="true"></div>
+
+<header class="site-nav" id="siteNav">
+  <div class="nav-inner">
+    <a href="index.html#top" class="nav-mark" aria-label="Accueil Exadrone Enterprise">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="14" cy="14" r="2.2" fill="currentColor"/>
+        <circle cx="7" cy="7" r="1.5" fill="currentColor"/>
+        <circle cx="21" cy="7" r="1.5" fill="currentColor"/>
+        <circle cx="7" cy="21" r="1.5" fill="currentColor"/>
+        <circle cx="21" cy="21" r="1.5" fill="currentColor"/>
+        <line x1="14" y1="14" x2="8.3" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+        <line x1="14" y1="14" x2="19.7" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+        <line x1="14" y1="14" x2="8.3" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+        <line x1="14" y1="14" x2="19.7" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+      </svg>
+      <span class="brand-name"><span class="brand-exadrone">EXADRONE</span><span class="brand-enterprise">&nbsp;ENTERPRISE</span></span>
+    </a>
+
+    <nav class="nav-links" id="navLinks">
+      <a href="/nettoyage-toiture" data-cursor="link">Toiture</a>
+      <a href="/nettoyage-facade" data-cursor="link">Façade</a>
+      <a href="/solaire" data-cursor="link">Solaire</a>
+      <a href="/collectivites-territoriales.html" data-cursor="link">Collectivités</a>
+      <a href="/tarifs" data-cursor="link">Tarifs</a>
+      <a href="/blog" data-cursor="link">Blog</a>
+      <a href="contact.html" class="nav-cta" data-cursor="link">Demander un devis</a>
+    </nav>
+
+    <button class="nav-toggle" id="navToggle" aria-label="Afficher le menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="landing-main">
+    <div class="landing-inner">
+      <p class="eyebrow reveal" data-reveal>Cartographie · Relevé · Photogrammétrie</p>
+      <h1 class="landing-title">Cartographie par drone : chantier, toiture et bâtiment</h1>
+      <p class="landing-sub reveal" data-reveal data-delay="2">Relevés aériens de chantiers, de toitures et de bâtiments, assemblés par photogrammétrie : surfaces, volumes et vues à l'échelle, sans monter sur un toit ni arrêter le chantier.</p>
+      <div class="landing-actions reveal" data-reveal data-delay="3">
+        <a href="/contact.html" class="btn btn-primary" data-cursor="link">Demander un devis</a>
+        <a href="tel:+33671312706" class="btn btn-ghost" data-cursor="link" data-track="tel">Appeler le 06&nbsp;71&nbsp;31&nbsp;27&nbsp;06</a>
+      </div>
+
+      <div class="usecase-grid">
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Cartographie de chantier</h3>
+        <p>Avancement, implantation, stocks et terrassements vus du ciel.</p>
+      </div>
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Relevé de toiture</h3>
+        <p>Surfaces et géométrie de la couverture, sans monter sur le toit.</p>
+      </div>
+      <div class="usecase-card reveal" data-reveal>
+        <h3>Modèle 3D de bâtiment</h3>
+        <p>Façades et volumes restitués pour un projet de rénovation.</p>
+      </div>
+      <div class="usecase-card reveal" data-reveal>
+        <h3>DJI Matrice 4E</h3>
+        <p>Drone professionnel de relevé et d’inspection.</p>
+      </div>
+      </div>
+
+      <div class="landing-body" id="contenu">
+<h2>Cartographie par drone : la réponse courte</h2>
+<p>Nous réalisons des relevés aériens de bâtiments, de toitures et de chantiers avec un DJI Matrice&nbsp;4E : une série de photos qui se recouvrent, assemblées par photogrammétrie en une vue à l'échelle du site. Vous obtenez des mesures de surfaces et de volumes sans monter sur un toit ni immobiliser le chantier.</p>
+<h2>Trois usages principaux</h2>
+<h3>Cartographie de chantier par drone</h3>
+<p>Une vue aérienne à jour du chantier, à intervalles réguliers : avancement des travaux, implantation, stocks et terrassements, état du site à une date donnée. Utile pour les réunions de chantier et pour documenter ce qui a été réalisé.</p>
+<h3>Relevé de toiture par drone</h3>
+<p>Surfaces, pentes et géométrie de la couverture relevées sans monter sur le toit : pour chiffrer un nettoyage, des travaux de couverture ou une étude solaire. C'est aussi ce que nous utilisons pour établir nos propres devis de <a href="/nettoyage-toiture">nettoyage de toiture</a>.</p>
+<h3>Cartographie et modèle 3D de bâtiment</h3>
+<p>Façades et volumes d'un bâtiment restitués en 3D pour un projet de rénovation, un diagnostic ou un dossier de travaux.</p>
+<h2>Ce que nous livrons</h2>
+<p>Selon votre besoin : orthophotographie, et modèle 3D ou nuage de points. Les formats de fichiers et le délai de remise sont précisés au devis.</p>
+<h2>Précision</h2>
+<p>La précision dépend du matériel et de la méthode (points de contrôle au sol si nécessaire) ; elle est précisée au devis selon votre usage.</p>
+<h2>Prix</h2>
+<p>La cartographie et le relevé sont chiffrés sur devis uniquement. Demandez un devis au <a href="tel:+33671312706" data-track="tel">06&nbsp;71&nbsp;31&nbsp;27&nbsp;06</a> ou via le <a href="/contact.html">formulaire de contact</a>.</p>
+<h2>Cadre réglementaire</h2>
+<p>Nos télépilotes sont certifiés BAPD et CATS et opèrent dans le cadre de la réglementation européenne (EASA). Chaque vol est préparé (espace aérien, autorisations éventuelles) et couvert par une assurance responsabilité civile professionnelle aéronautique.</p>
+<h2>Nos guides sur la cartographie et la photogrammétrie</h2>
+<ul>
+<li><a href="/blog/cartographie-par-drone-batiment.html">Comment fonctionne une cartographie de bâtiment par drone, et pour quels usages ?</a></li>
+<li><a href="/blog/photogrammetrie-par-drone.html">Comment passe-t-on des photos du drone à un modèle 3D ?</a></li>
+<li><a href="/blog/photogrammetrie-chantier-btp-drone.html">Comment suivre l'avancement d'un chantier par photogrammétrie ?</a></li>
+<li><a href="/blog/drone-btp-cartographie-aerienne-majors-secteur.html">Comment les grands groupes du BTP utilisent-ils la cartographie aérienne ?</a></li>
+</ul>
+<p>Nous intervenons dans toute la France métropolitaine (hors Corse), depuis nos deux bases : <a href="/nettoyage-drone-perpignan">Perpignan et les Pyrénées-Orientales</a> et <a href="/nettoyage-drone-paris">Paris et l'Île-de-France</a>.</p>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="section" id="faq">
+    <p class="eyebrow reveal" data-reveal style="text-align:center;">Questions fréquentes</p>
+    <h2 class="section-title reveal" data-reveal data-delay="1" style="text-align:center;">Cartographie par drone : vos questions</h2>
+    <div class="landing-body" style="max-width:820px;margin:2.5rem auto 0;">
+<h3>Qu'est-ce qu'une cartographie par drone ?</h3>
+<p>Le drone prend une série de photos aériennes qui se recouvrent ; un logiciel de photogrammétrie les assemble en une image à l'échelle du site (orthophotographie) ou en modèle 3D, sur lesquels on peut mesurer des distances, des surfaces ou des volumes.</p>
+<h3>À quoi sert une cartographie de chantier ?</h3>
+<p>À suivre l'avancement des travaux, mesurer des surfaces et des volumes (terrassement, stocks), documenter l'état d'un site à une date donnée et partager une vue à jour avec tous les intervenants.</p>
+<h3>Peut-on faire un relevé de toiture par drone ?</h3>
+<p>Oui : le relevé donne les surfaces et la géométrie de la toiture sans monter dessus, ce qui sert à chiffrer un nettoyage, des travaux de couverture ou une installation solaire.</p>
+<h3>Quelle précision peut-on attendre ?</h3>
+<p>La précision dépend du matériel et de la méthode (points de contrôle au sol si nécessaire) ; elle est précisée au devis selon votre usage.</p>
+<h3>Quels fichiers recevez-vous ?</h3>
+<p>Selon votre besoin : orthophotographie, et modèle 3D ou nuage de points. Les formats de fichiers et le délai de remise sont précisés au devis.</p>
+    </div>
+    <div class="landing-inner">
+      <div class="article-related">
+        <h3>À lire aussi</h3>
+        <ul>
+      <li><a href="/blog/cartographie-par-drone-batiment.html">Cartographie par drone : comment ça fonctionne et pour quels usages ?</a></li>
+      <li><a href="/entreprises-btp.html">Drone pour les entreprises du BTP</a></li>
+      <li><a href="/inspection-toiture">Inspection de toiture par drone</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <span class="nav-mark static">
+        <svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="14" cy="14" r="2.2" fill="currentColor"/>
+          <circle cx="7" cy="7" r="1.5" fill="currentColor"/>
+          <circle cx="21" cy="7" r="1.5" fill="currentColor"/>
+          <circle cx="7" cy="21" r="1.5" fill="currentColor"/>
+          <circle cx="21" cy="21" r="1.5" fill="currentColor"/>
+          <line x1="14" y1="14" x2="8.3" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+          <line x1="14" y1="14" x2="19.7" y2="8.3" stroke="currentColor" stroke-width="0.75"/>
+          <line x1="14" y1="14" x2="8.3" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+          <line x1="14" y1="14" x2="19.7" y2="19.7" stroke="currentColor" stroke-width="0.75"/>
+        </svg>
+        <span class="brand-name"><span class="brand-exadrone">EXADRONE</span><span class="brand-enterprise">&nbsp;ENTERPRISE</span></span>
+      </span>
+      <p>Systèmes de Nettoyage Aérien de Précision</p>
+    </div>
+
+    <div class="footer-col">
+      <span class="footer-col-title">Explorer</span>
+      <div class="footer-links">
+        <a href="index.html#capabilities">Capacités</a>
+        <a href="index.html#process">Processus</a>
+        <a href="index.html#fleet">Drone</a>
+        <a href="index.html#reliability">Fiabilité</a>
+        <a href="/tarifs">Tarifs</a>
+        <a href="/faq">FAQ</a>
+        <a href="/blog">Blog</a>
+        <a href="contact.html">Contact</a>
+      </div>
+    </div>
+
+    <div class="footer-col">
+      <span class="footer-col-title">Prestations &amp; secteurs</span>
+      <div class="footer-links">
+        <a href="/nettoyage-toiture">Nettoyage de toiture</a>
+        <a href="/nettoyage-facade">Nettoyage de façade</a>
+        <a href="/collectivites-territoriales.html">Collectivités &amp; mairies</a>
+        <a href="/entreprises-btp.html">Entreprises du BTP</a>
+        <a href="/renovation-facade.html">Rénovation de façade</a>
+        <a href="/marches-publics.html">Marchés publics</a>
+        <a href="/solaire">Photovoltaïque &amp; ombrières</a>
+      </div>
+    </div>
+
+    <div class="footer-col">
+      <span class="footer-col-title">Légal</span>
+      <div class="footer-links">
+        <a href="mentions-legales.html">Mentions légales</a>
+        <a href="cgv.html">CGV</a>
+        <a href="politique-de-confidentialite.html">Confidentialité</a>
+        <a href="politique-de-cookies.html">Cookies</a>
+        <button type="button" class="footer-link-btn" id="cookiePrefsBtn">Préférences cookies</button>
+      </div>
+    </div>
+
+    <div class="footer-meta">
+      <span>contact@exadrone-enterprise.com</span>
+      <span>© 2026 Exadrone Enterprise. Tous droits réservés.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="cookie-banner" id="cookieBanner" role="dialog" aria-live="polite" aria-label="Gestion des cookies">
+  <div class="cookie-banner-inner">
+    <p>
+      Nous utilisons des cookies strictement nécessaires au fonctionnement du site et, si vous l'acceptez,
+      des cookies de mesure d'audience pour améliorer votre expérience.
+      <a href="politique-de-cookies.html">En savoir plus</a>.
+    </p>
+    <div class="cookie-banner-actions">
+      <button type="button" class="btn btn-ghost btn-small" id="cookieReject">Refuser</button>
+      <button type="button" class="btn btn-ghost btn-small" id="cookieCustomize">Personnaliser</button>
+      <button type="button" class="btn btn-primary btn-small" id="cookieAccept">Accepter tout</button>
+    </div>
+  </div>
+</div>
+
+<a class="whatsapp-fab" href="https://wa.me/33671312706" target="_blank" rel="noopener" aria-label="Discuter avec Exadrone Enterprise sur WhatsApp">
+  <span class="whatsapp-fab-tooltip">WhatsApp</span>
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M17.6 6.32A7.85 7.85 0 0 0 12.05 4C7.7 4 4.15 7.53 4.15 11.87c0 1.4.37 2.74 1.07 3.92L4 20l4.32-1.13a7.9 7.9 0 0 0 3.73.94h.01c4.34 0 7.88-3.53 7.88-7.87a7.8 7.8 0 0 0-2.34-5.62Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9.2 9.04c.1-.23.27-.23.43-.23h.37c.12 0 .27 0 .39.3.14.34.47 1.18.51 1.27.04.09.07.2 0 .31-.31.6-.66.86-.66.86s-.13.15-.02.36c.42.78 1.55 2 2.93 2.43.22.07.34.05.46-.08.13-.13.5-.59.64-.79.13-.2.27-.17.45-.1.18.07 1.15.55 1.35.65.2.1.33.15.38.23.05.09.05.5-.13.99-.18.49-1.04.96-1.45 1.02-.37.06-.83.08-1.34-.08a8.4 8.4 0 0 1-3.71-2.57c-1.4-1.5-1.95-2.85-2-3.07-.04-.21-.18-.7.13-1.3.2-.39.4-.55.55-.7Z" fill="currentColor"/>
+  </svg>
+</a>
+
+<script src="/lib/pricing.js" defer></script>
+<script src="/script.js?v=20261002" defer></script>
+</body>
+</html>

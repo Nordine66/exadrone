@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { createClient } = require('@supabase/supabase-js')
+const { isRedirectedSlug } = require('../../lib/redirected-articles')
 const { pickServicePages } = require('../../lib/service-pages')
 const pricing = require('../../lib/pricing')
 const { neutralizeSavingsClaim } = require('../../lib/claims')
@@ -29,7 +30,7 @@ async function handleListing(req, res) {
     .limit(100)
 
   if (error) return res.status(500).json({ error: error.message })
-  return res.status(200).json({ articles: data || [] })
+  return res.status(200).json({ articles: (data || []).filter(a => !isRedirectedSlug(a.slug)) })
 }
 
 // ── index (/blog) ─────────────────────────────────────────────────────────────
@@ -78,7 +79,7 @@ async function handleIndex(req, res) {
   }
 
   const existing = new Set([...blogIndexTemplate.matchAll(/data-slug="([^"]+)"/g)].map(m => m[1]))
-  const cards = articles.filter(a => !existing.has(a.slug)).map(blogCardHtml).join('')
+  const cards = articles.filter(a => !existing.has(a.slug) && !isRedirectedSlug(a.slug)).map(blogCardHtml).join('')
   const html = blogIndexTemplate.replace('<!-- MARCO_ARTICLES', cards + '\n      <!-- MARCO_ARTICLES')
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
