@@ -35,37 +35,126 @@
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "ProfessionalService",
-  "@id": "https://exadrone-enterprise.com/#business",
+  "@type": "Organization",
+  "@id": "https://exadrone-enterprise.com/#organization",
   "name": "Exadrone Enterprise",
   "description": "Exadrone Enterprise est un prestataire de nettoyage, cartographie et inspection par drone pour les collectivités territoriales, les entreprises du BTP et les sociétés de rénovation de façade, avec une intervention sur l'ensemble du territoire français.",
   "url": "https://exadrone-enterprise.com/",
   "email": "contact@exadrone-enterprise.com",
   "telephone": "+33671312706",
   "image": "https://exadrone-enterprise.com/images/og-cover.jpg",
-  "priceRange": "€€€",
-  "address": {
-    "@type": "PostalAddress",
-    "streetAddress": "À compléter",
-    "addressLocality": "À compléter",
-    "postalCode": "À compléter",
-    "addressCountry": "FR"
+  "logo": "https://exadrone-enterprise.com/images/og-cover.jpg",
+  "areaServed": {
+    "@type": "Country",
+    "name": "France"
   },
-  "areaServed": { "@type": "Country", "name": "France" },
   "audience": [
-    { "@type": "Audience", "audienceType": "Collectivités territoriales et mairies" },
-    { "@type": "Audience", "audienceType": "Entreprises du BTP" },
-    { "@type": "Audience", "audienceType": "Entreprises de rénovation de façade" },
-    { "@type": "Audience", "audienceType": "Bailleurs sociaux et gestionnaires de patrimoine" }
+    {
+      "@type": "Audience",
+      "audienceType": "Collectivités territoriales et mairies"
+    },
+    {
+      "@type": "Audience",
+      "audienceType": "Entreprises du BTP"
+    },
+    {
+      "@type": "Audience",
+      "audienceType": "Entreprises de rénovation de façade"
+    },
+    {
+      "@type": "Audience",
+      "audienceType": "Bailleurs sociaux et gestionnaires de patrimoine"
+    }
   ],
   "sameAs": [],
+  "subOrganization": {
+    "@id": "https://exadrone-enterprise.com/nettoyage-drone-paris#paris"
+  },
   "makesOffer": [
-    { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Nettoyage de toiture par drone pour collectivités et entreprises", "areaServed": "FR" } },
-    { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Nettoyage de façade par drone pour entreprises du BTP", "areaServed": "FR" } },
-    { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Bardage par drone à l'échelle d'un chantier", "areaServed": "FR" } },
-    { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Cartographie et photogrammétrie de chantier BTP par drone", "areaServed": "FR" } },
-    { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Inspection de bâtiment et d'infrastructure par drone", "areaServed": "FR" } },
-    { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Sous-traitance drone pour entreprises de rénovation de façade", "areaServed": "FR" } }
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Nettoyage de façade par drone",
+        "url": "https://exadrone-enterprise.com/nettoyage-facade",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    },
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Nettoyage et démoussage de toiture par drone",
+        "url": "https://exadrone-enterprise.com/nettoyage-toiture",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    },
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Nettoyage de panneaux photovoltaïques par drone",
+        "url": "https://exadrone-enterprise.com/solaire",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    },
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Nettoyage de bardage par drone",
+        "url": "https://exadrone-enterprise.com/nettoyage-bardage",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    },
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Nettoyage de vitres en hauteur par drone",
+        "url": "https://exadrone-enterprise.com/nettoyage-vitres-hauteur",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    },
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Inspection de toiture par drone",
+        "url": "https://exadrone-enterprise.com/inspection-toiture",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    },
+    {
+      "@type": "Offer",
+      "itemOffered": {
+        "@type": "Service",
+        "name": "Cartographie et relevé par drone",
+        "url": "https://exadrone-enterprise.com/cartographie-drone",
+        "areaServed": {
+          "@type": "Country",
+          "name": "France"
+        }
+      }
+    }
   ]
 }
 </script>
