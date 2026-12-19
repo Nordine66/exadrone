@@ -98,7 +98,7 @@ const PRICES_HEADING = VAT_ON ? 'Services et tarifs (HT, TVA 20% en sus) :' : 'S
 const PRICE_DETAIL_RULE = VAT_ON
   ? `- Toujours détailler Prix HT, TVA (20%) et Prix TTC quand tu donnes un chiffre — jamais un prix unique sans cette décomposition
   Exemple : nettoyage de toiture sur 200 m² → 200 × ${toitureRateText} = ${fmt2(bigExample.subtotal)} € HT, TVA (20%) = ${fmt2(bigExample.vat)} €, soit ${fmt2(bigExample.totalTTC)} € TTC`
-  : `- Donne un prix unique, le montant à payer. Ne parle JAMAIS de TVA, de « HT » ni de « TTC » (l'entreprise n'applique pas la TVA) ; si on te demande si la TVA est comprise, réponds que le prix indiqué est le prix final, sans TVA à ajouter
+  : `- Donne un prix unique, le montant à payer. Ne parle JAMAIS de TVA, de « HT » ni de « TTC » (l'entreprise n'applique pas la TVA) ; n'écris jamais le mot « TVA » ; si on te demande si une taxe s'ajoute, réponds que le prix indiqué est le prix final, tout compris
   Exemple : nettoyage de toiture sur 200 m² → 200 × ${toitureRateText} = ${fmt2(bigExample.total)} €`
 const QUICK_ESTIMATE_RULE = VAT_ON
   ? `- Pour toute question de prix, calcule et donne immédiatement une estimation HT/TVA/TTC, même pour un petit projet de quelques m² — un petit chantier peut être le début d'une relation plus large
@@ -182,18 +182,32 @@ module.exports = async (req, res) => {
   let streamedLength = 0
   let leadDataSent = false
 
-  // Streams only the text before the LEAD_DATA marker to the visitor.
+  // Streams only the text before the LEAD_DATA marker to the visitor. The
+  // marker can arrive split across chunks (« LEAD_D » + « ATA: »): a tail
+  // that could be the start of the marker is held back until it is resolved,
+  // so the visitor never sees a piece of it.
+  const MARKER = 'LEAD_DATA:'
+  const heldTail = (text) => {
+    for (let n = Math.min(MARKER.length - 1, text.length); n > 0; n--) {
+      if (MARKER.startsWith(text.slice(-n))) return n
+    }
+    return 0
+  }
   const onText = (chunk) => {
     fullText += chunk
-    if (!fullText.includes('LEAD_DATA:')) {
-      res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`)
-      streamedLength = fullText.length
-    } else if (!leadDataSent) {
-      leadDataSent = true
-      const visiblePart = fullText.split('LEAD_DATA:')[0]
-      const remaining = visiblePart.slice(streamedLength)
-      if (remaining) res.write(`data: ${JSON.stringify({ text: remaining })}\n\n`)
-    }
+    if (leadDataSent) return
+    const at = fullText.indexOf(MARKER)
+    const safeEnd = at >= 0 ? at : fullText.length - heldTail(fullText)
+    const part = fullText.slice(streamedLength, safeEnd)
+    if (part) res.write(`data: ${JSON.stringify({ text: part })}\n\n`)
+    streamedLength = Math.max(streamedLength, safeEnd)
+    if (at >= 0) leadDataSent = true
+  }
+  // End of stream without marker: send what was held back.
+  const flushHeld = () => {
+    if (leadDataSent || streamedLength >= fullText.length) return
+    res.write(`data: ${JSON.stringify({ text: fullText.slice(streamedLength) })}\n\n`)
+    streamedLength = fullText.length
   }
 
   try {
@@ -211,6 +225,7 @@ module.exports = async (req, res) => {
           messages
         }
       })
+      flushHeld()
     } catch (e) {
       // AI down, refused or cut off: polite French message with the phone
       // number, and the visitor's contact details are kept when given.
