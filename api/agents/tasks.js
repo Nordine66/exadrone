@@ -165,7 +165,12 @@ async function handleBlogWriter(req, res) {
       // The weekly cron does nothing while Marco is paused; a click in the
       // dashboard may still ask for a topic (no Claude call, nothing published).
       if (paused && isCronCall(req)) return res.status(200).json({ message: 'Marco est en pause — aucun sujet proposé.' })
-      const out = await workflow.proposeTopic(supabase)
+      if (action === 'weekly') {
+        // Plan SEO 3 mois: one new article + one improvement per week at most.
+        const results = await workflow.proposeWeekly(supabase)
+        return res.status(200).json({ results, message: results.map(r => r.draft ? `Sujet proposé : « ${r.draft.topic} »` : `${r.kind} : ${r.message}`).join(' · ') })
+      }
+      const out = await workflow.proposeTopic(supabase, { kind: req.query.kind === 'nouvel' || req.query.kind === 'amelioration' ? req.query.kind : null })
       return res.status(200).json(out.skipped ? { message: out.message } : { success: true, draft: out.draft, message: `Sujet proposé : « ${out.draft.topic} » — à approuver dans l'onglet Blog.` })
     }
     if (!['research', 'draft', 'recheck'].includes(action)) return res.status(400).json({ error: 'action inconnue' })

@@ -15,7 +15,8 @@
       "maxDuration": 300
     },
     "api/agents/tasks.js": {
-      "maxDuration": 300
+      "maxDuration": 300,
+      "includeFiles": "blog/**"
     }
   },
   "crons": [
