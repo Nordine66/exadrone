@@ -1288,6 +1288,21 @@ async function handleSeo(req, res, supabase) {
     supabase.from('leads').select('id', { count: 'exact', head: true }).gte('created_at', baselineIso),
     supabase.from('page_views').select('referrer, created_at').eq('path', '/__event/tel').gte('created_at', since30)
   ])
+  // Quote requests per page (consent-gated event sent by script.js), with the
+  // entry page of the same visit (first real page view of the session).
+  const devis30 = await supabase.from('page_views').select('referrer, session_id, created_at').eq('path', '/__event/devis').gte('created_at', since30)
+  const devisByPage = {}; const devisByEntry = {}
+  const sessions = [...new Set((devis30.data || []).map(d => d.session_id).filter(Boolean))].slice(0, 300)
+  const entryBySession = {}
+  if (sessions.length) {
+    const { data: views } = await supabase.from('page_views').select('path, session_id, created_at').in('session_id', sessions).not('path', 'like', '/__event/%').order('created_at', { ascending: true })
+    for (const v of views || []) if (!entryBySession[v.session_id]) entryBySession[v.session_id] = v.path
+  }
+  for (const d of devis30.data || []) {
+    devisByPage[d.referrer || '—'] = (devisByPage[d.referrer || '—'] || 0) + 1
+    const entry = entryBySession[d.session_id] || '—'
+    devisByEntry[entry] = (devisByEntry[entry] || 0) + 1
+  }
   const migrationMissing = missingTable(q.error) || missingTable(p.error) || missingTable(imports.error)
   const bySource = {}
   for (const l of leads30.data || []) bySource[l.source || 'autre'] = (bySource[l.source || 'autre'] || 0) + 1
@@ -1306,7 +1321,10 @@ async function handleSeo(req, res, supabase) {
       quotesSinceBaseline: leadsSince.count || 0,
       phoneClicks30d: (tel30.data || []).length,
       phoneClicksByPage30d: Object.entries(telByPage).sort((a, b) => b[1] - a[1]),
-      consentNote: 'Les clics téléphone ne sont comptés que pour les visiteurs qui ont accepté la mesure d\'audience (bannière cookies) : le chiffre réel est plus élevé. Les demandes de devis viennent des formulaires et de Victoria, sans cookie.'
+      quoteEvents30d: (devis30.data || []).length,
+      quotesByPage30d: Object.entries(devisByPage).sort((a, b) => b[1] - a[1]),
+      quotesByEntryPage30d: Object.entries(devisByEntry).sort((a, b) => b[1] - a[1]),
+      consentNote: 'Les clics téléphone et les devis par page ne sont comptés que pour les visiteurs qui ont accepté la mesure d\'audience (bannière cookies) : le chiffre réel est plus élevé. Les demandes de devis viennent des formulaires et de Victoria, sans cookie.'
     }
   })
 }

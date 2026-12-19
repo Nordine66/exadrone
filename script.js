@@ -1404,6 +1404,8 @@ document.addEventListener('DOMContentLoaded', () => {
           'send_to': 'AW-767047996/0M-XCOu3pfQcELzy4O0C'
         });
       }
+      // Quote request per page, for the admin SEO section (consent-gated).
+      if (window.exaTrackEvent) window.exaTrackEvent('devis');
 
       const q = response.quote;
       form.hidden = true;
@@ -1859,16 +1861,23 @@ document.addEventListener('DOMContentLoaded', () => {
      Every tel: link counts as an event row in page_views with the path
      "/__event/tel" and the page it was clicked on as referrer — read by the
      admin "SEO" section. Nothing is sent without analytics consent. */
-  document.addEventListener('click', (e) => {
-    const link = e.target.closest && e.target.closest('a[href^="tel:"]');
-    if (!link || window.location.pathname.startsWith('/admin')) return;
+  /* Quote requests use the same helper: window.exaTrackEvent('devis') is called
+     after a successful instant quote (below) and contact form (contact.html).
+     The admin derives the visit's entry page from the session id. */
+  function trackEvent(name) {
+    if (window.location.pathname.startsWith('/admin')) return;
     const consent = readConsent();
     if (!consent?.analytics) return;
     let visitorId = null, sessionId = null;
     try { visitorId = localStorage.getItem('exadrone_visitor_id'); sessionId = sessionStorage.getItem('exadrone_visitor_session'); } catch {}
-    const payload = JSON.stringify({ path: '/__event/tel', referrer: window.location.pathname, visitorId, sessionId });
+    const payload = JSON.stringify({ path: '/__event/' + name, referrer: window.location.pathname, visitorId, sessionId });
     if (navigator.sendBeacon) navigator.sendBeacon('/api/track', new Blob([payload], { type: 'application/json' }));
     else fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(() => {});
+  }
+  window.exaTrackEvent = trackEvent;
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest && e.target.closest('a[href^="tel:"]');
+    if (link) trackEvent('tel');
   });
 
   /* ---------- VAT_MODE on static price pages (lib/pricing.js) ----------

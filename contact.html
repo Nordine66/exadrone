@@ -307,6 +307,7 @@
       }
 
       successEl.setAttribute('data-fs-active', 'true')
+      if (window.exaTrackEvent) window.exaTrackEvent('devis') // per-page count, consent-gated
       form.reset()
     } catch (err) {
       formErrorEl.textContent = 'Erreur réseau — vérifiez votre connexion et réessayez.'

@@ -64,6 +64,8 @@
         ${kpi('Demandes de devis (30 jours)', n(c.quotes30d), c.quotesBySource30d.map(([s, k]) => `${esc(s)} : ${k}`).join(' · ') || 'aucune')}
         ${kpi(`Demandes depuis le ${new Date(B.date).toLocaleDateString('fr-FR')}`, n(c.quotesSinceBaseline), 'formulaires, devis instantané, Victoria')}
         ${kpi('Clics sur le téléphone (30 jours)', n(c.phoneClicks30d), c.phoneClicksByPage30d.slice(0, 4).map(([pg, k]) => `${esc(pg)} : ${k}`).join(' · ') || 'aucun')}
+        ${kpi('Devis par page (30 jours, avec consentement)', n(c.quoteEvents30d || 0), (c.quotesByPage30d || []).slice(0, 4).map(([pg, k]) => `${esc(pg)} : ${k}`).join(' · ') || 'aucun')}
+        ${kpi("Devis par page d'entrée de la visite", n(c.quoteEvents30d || 0), (c.quotesByEntryPage30d || []).slice(0, 4).map(([pg, k]) => `${esc(pg)} : ${k}`).join(' · ') || 'aucun')}
       </div>
       <div class="seo-note" style="margin:-8px 0 18px">${esc(c.consentNote)}</div>
 
