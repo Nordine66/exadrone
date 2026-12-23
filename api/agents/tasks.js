@@ -139,6 +139,7 @@ module.exports = async (req, res) => {
   if (!isAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' })
 
   switch (req.query.agent) {
+    case 'oscar': return handleOscar(req, res)
     case 'blog-writer': return handleBlogWriter(req, res)
     case 'followup': return handleFollowup(req, res)
     case 'outreach': return handleOutreach(req, res)
@@ -1185,6 +1186,55 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
   })
 
   return results
+}
+
+// ── Oscar (veille concurrentielle) ───────────────────────────────────────────────
+// action=daily (cron 05:30 UTC) : pages publiques des concurrents approuvés,
+//   changements jugés, alerte immédiate pour « high » ; le lundi, nos 36
+//   recherches et la découverte. action=digest (cron lundi 07:00 UTC).
+// Depuis l'admin : action=discover (lance les recherches de la semaine sans
+//   attendre lundi), action=analyze&id= (faits, score et fiche d'un concurrent).
+// Emails : NOTIFICATION_EMAIL seulement (alertes cron, jamais depuis l'admin).
+async function handleOscar(req, res) {
+  const supabase = getSupabase()
+  if (await isAgentBlocked(supabase, 'oscar')) return res.status(200).json({ message: 'Oscar est en pause — aucune veille.' })
+  const oscar = require('../../lib/oscar')
+  const action = req.query.action || 'daily'
+  const sendEmail = async ({ subject, html }) => {
+    if (!process.env.RESEND_API_KEY || !process.env.NOTIFICATION_EMAIL) throw new Error('RESEND_API_KEY ou NOTIFICATION_EMAIL manquant')
+    const { Resend } = require('resend')
+    const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({ from: 'Oscar - Exadrone Enterprise <contact@exadrone-enterprise.com>', to: process.env.NOTIFICATION_EMAIL, subject, html })
+    if (error) throw new Error(error.message || 'Resend error')
+  }
+  const trigger = isCronCall(req) ? 'cron' : 'admin'
+  try {
+    if (action === 'digest') {
+      const r = await oscar.runDigest({ supabase, sendEmail: isCronCall(req) ? sendEmail : null, trigger })
+      await logActivity(supabase, { agent: 'oscar', kind: 'competitor_digest', summary: `Récapitulatif concurrents : ${r.summary.changes} changement(s), ${r.summary.candidates_waiting} candidat(s) à valider, email ${r.emails_sent ? 'envoyé' : 'non envoyé'}`, meta: r })
+      return res.status(200).json(r)
+    }
+    if (action === 'analyze') {
+      const { data: c } = await supabase.from('competitors').select('*').eq('id', req.query.id).single()
+      if (!c || c.status !== 'approuvé') return res.status(400).json({ error: 'Concurrent introuvable ou pas encore approuvé' })
+      const { Meter, monthSpentEur } = require('../../lib/oscar/meter')
+      const meter = new Meter({ spentBeforeEur: await monthSpentEur(supabase) })
+      const { data: runRow } = await supabase.from('oscar_runs').insert({ trigger: 'admin', kind: 'analyze' }).select('id').single()
+      try {
+        const cfg = await oscar.getConfig(supabase)
+        const vis = await oscar.visibilityMap(supabase)
+        const a = await oscar.analyzeCompetitor(c, { supabase, meter, weights: cfg.weights, visibility: vis.get(c.domain) })
+        return res.status(200).json({ ok: a.ok, status: a.status, score: a.scored?.score, facts: a.facts?.length, cost_eur: meter.runEur })
+      } finally {
+        if (runRow) await supabase.from('oscar_runs').update({ searches: meter.searches, input_tokens: meter.input, output_tokens: meter.output, cost_eur: Number(meter.runEur.toFixed(4)), finished_at: new Date().toISOString() }).eq('id', runRow.id)
+      }
+    }
+    const r = await oscar.runDaily({ supabase, trigger, sendEmail: isCronCall(req) ? sendEmail : null, forceSearch: action === 'discover' })
+    await logActivity(supabase, { agent: 'oscar', kind: 'competitor_watch', summary: `Veille concurrents : ${r.pages_fetched} page(s) lue(s), ${r.searches} recherche(s), ${r.changes_found} changement(s), ${r.cost_eur.toFixed(2)} € (mois : ${r.month_eur.toFixed(2)} €)${r.budget_stopped ? ' — BUDGET ATTEINT, arrêt' : ''}`, meta: r })
+    return res.status(200).json(r)
+  } catch (e) {
+    console.error('Oscar error:', e)
+    return res.status(500).json({ error: e.message })
+  }
 }
 
 // ── Alice (veille des marchés publics BOAMP) ─────────────────────────────────────

@@ -406,6 +406,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><circle cx="12" cy="14" r="2.5"/></svg>
           Toitures
         </button>
+        <button class="tab nav-item" data-tab="concurrents">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/><path d="M11 8v6"/></svg>
+          Concurrents
+        </button>
         <button class="tab nav-item" data-tab="alice">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/><path d="M12 9h.01"/></svg>
           Alice - Appels d'offres
@@ -500,6 +504,9 @@
             <div id="health-audit" style="margin-top:16px;font-size:.84rem;color:var(--muted)"></div>
           </div>
         </div>
+
+        <!-- CONCURRENTS TAB — built by admin/oscar.js -->
+        <div class="tab-content" id="tab-concurrents"></div>
 
         <!-- DEVIS TAB — built by admin/devis-editor.js -->
         <div class="tab-content" id="tab-devis"></div>
@@ -907,6 +914,7 @@ authInput.addEventListener('keydown', e => { if (e.key === 'Enter') authBtn.clic
 // ── Tabs / navigation ───────────────────────────────────────────────────────
 const TAB_META = {
   agents: { title: 'Agents IA', subtitle: 'Supervisez Victoria, Marco, Chloé et Hugo' },
+  concurrents: { title: 'Concurrents', subtitle: 'Veille d\'Oscar sur informations publiques — on adapte des stratégies, on ne copie jamais' },
   devis: { title: 'Devis personnalisés', subtitle: "Décrivez le devis à l'IA, ajustez, ajoutez vos photos, téléchargez le PDF" },
   alice: { title: "Alice - Appels d'offres", subtitle: 'Veille BOAMP notée chaque matin — Alice ne contacte jamais un acheteur' },
   toitures: { title: 'Prospection toitures', subtitle: "Repérez les grands toits sales d'une zone et à qui ils appartiennent" },
@@ -943,6 +951,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'blog' && !isFresh('blog')) loadBlog()
     if (name === 'emails' && !isFresh('emails')) loadEmails()
     if (name === 'analytics' && !isFresh('analytics')) loadAnalytics()
+    if (name === 'concurrents' && window.OscarTab) window.OscarTab.open()
     if (name === 'devis' && window.DevisEditor) window.DevisEditor.open()
     if (name === 'toitures' && window.Toitures) window.Toitures.open()
     if (name === 'alice' && window.Alice) window.Alice.open()
@@ -1942,5 +1951,6 @@ function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '�
 <script src="/admin/alice.js"></script>
 <script src="/admin/marco.js"></script>
 <script src="/admin/seo.js"></script>
+<script src="/admin/oscar.js"></script>
 </body>
 </html>

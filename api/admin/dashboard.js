@@ -21,6 +21,7 @@ module.exports = async (req, res) => {
   const supabase = getSupabase()
 
   switch (req.query.resource) {
+    case 'oscar': return handleOscar(req, res, supabase)
     case 'stats': return handleStats(req, res, supabase)
     case 'leads': return handleLeads(req, res, supabase)
     case 'agents': return handleAgents(req, res, supabase)
@@ -1093,6 +1094,110 @@ async function handleAgentHealth(req, res, supabase) {
     },
     queue
   })
+}
+
+// ── Oscar : onglet « Concurrents » (migration 020) ───────────────────────────────
+// Lecture et décisions de Nordine : valider / rejeter un candidat, publicités
+// vues dans les bibliothèques publiques, poids du score, réglages d'alerte.
+const MIGRATION_020 = 'Migration 020 non exécutée dans Supabase : la veille concurrentielle d\'Oscar n\'est pas encore disponible.'
+const missing020 = (error) => error && /competitor|oscar_|does not exist|schema cache/i.test(error.message || '')
+
+async function handleOscar(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const { DEFAULT_WEIGHTS, CRITERIA_LABELS, monthlyBudgetEur } = require('../../lib/oscar/config')
+  const { monthSpentEur } = require('../../lib/oscar/meter')
+  const now = new Date().toISOString()
+  try {
+    if (req.method === 'GET' && req.query.view === 'facts') {
+      const { data, error } = await supabase.from('competitor_facts').select('kind, value, evidence, source_url, seen_at, status').eq('competitor_id', req.query.id).is('superseded_at', null).order('kind').limit(200)
+      if (error) return res.status(500).json({ error: error.message })
+      return res.status(200).json({ facts: data || [] })
+    }
+    if (req.method === 'GET') {
+      const [comps, changes, market, agent, runs] = await Promise.all([
+        supabase.from('competitors').select('id, domain, name, website, category, category_reason, status, discovery, first_seen_at, approved_at, score, score_detail, scored_at, sheet, sheet_at, ads_seen, ads_checked_at, last_seen_in_search, absent_weeks, notes').order('score', { ascending: false, nullsFirst: false }).limit(300),
+        supabase.from('competitor_changes').select('*').order('detected_at', { ascending: false }).limit(200),
+        supabase.from('oscar_reports').select('content, created_at').order('created_at', { ascending: false }).limit(1),
+        supabase.from('agents').select('status, config').eq('slug', 'oscar').single(),
+        supabase.from('oscar_runs').select('*').order('started_at', { ascending: false }).limit(20)
+      ])
+      if (missing020(comps.error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_020 })
+      if (comps.error) return res.status(500).json({ error: comps.error.message })
+      let spent = null
+      try { spent = await monthSpentEur(supabase) } catch (e) { /* table absente */ }
+      const config = agent.data?.config || {}
+      return res.status(200).json({
+        competitors: comps.data || [], changes: changes.data || [], market: market.data?.[0] || null, runs: runs.data || [],
+        status: agent.data?.status || null,
+        settings: { weights: { ...DEFAULT_WEIGHTS, ...(config.weights || {}) }, defaultWeights: DEFAULT_WEIGHTS, labels: CRITERIA_LABELS, alert_high_email: config.alert_high_email !== false, weekly_digest: config.weekly_digest !== false, max_competitors: Number(config.max_competitors) || 20 },
+        budget: { cap_eur: monthlyBudgetEur(), spent_eur: spent }
+      })
+    }
+    if (req.method === 'PATCH') {
+      const id = req.query.id
+      if (!id) return res.status(400).json({ error: 'id requis' })
+      const body = req.body || {}
+      const { data: c } = await supabase.from('competitors').select('id, name, ads_seen, status').eq('id', id).single()
+      if (!c) return res.status(404).json({ error: 'Concurrent introuvable' })
+      const update = { updated_at: now }
+      if (body.status !== undefined) {
+        if (!['approuvé', 'rejeté', 'candidat'].includes(body.status)) return res.status(400).json({ error: 'statut invalide' })
+        if (body.status === 'approuvé' && c.status !== 'approuvé') {
+          const { count } = await supabase.from('competitors').select('id', { count: 'exact', head: true }).eq('status', 'approuvé')
+          if ((count || 0) >= 20) return res.status(400).json({ error: 'Déjà 20 concurrents suivis : rejetez-en un avant d\'en approuver un autre.' })
+        }
+        update.status = body.status
+        if (body.status === 'approuvé') update.approved_at = now
+        if (body.status === 'rejeté') update.rejected_at = now
+      }
+      if (body.ads_seen !== undefined) {
+        update.ads_seen = body.ads_seen === null ? null : !!body.ads_seen
+        update.ads_checked_at = now
+        if (update.ads_seen === true && c.ads_seen !== true) await supabase.from('competitor_changes').insert({ competitor_id: id, kind: 'publicite', summary: `Publicités vues par Nordine dans les bibliothèques publiques (${c.name})`, source_url: null, relevance: 'medium', reason: 'Il achète de la visibilité : vérifier sur quels mots-clés et quelles zones.', digested_at: now })
+      }
+      if (body.category !== undefined && ['direct', 'indirect'].includes(body.category)) update.category = body.category
+      if (body.notes !== undefined) update.notes = String(body.notes).slice(0, 5000)
+      const { error } = await supabase.from('competitors').update(update).eq('id', id)
+      if (error) return res.status(500).json({ error: error.message })
+      if (update.status) await logActivity(supabase, { agent: 'oscar', kind: 'admin_action', summary: `Concurrent ${update.status} : ${c.name}` })
+      return res.status(200).json({ ok: true })
+    }
+    if (req.method === 'POST' && (req.body || {}).action === 'settings') {
+      const body = req.body
+      const { data: agent } = await supabase.from('agents').select('config').eq('slug', 'oscar').single()
+      const config = { ...(agent?.config || {}) }
+      if (body.weights) {
+        const w = {}
+        for (const k of Object.keys(DEFAULT_WEIGHTS)) { const v = Number(body.weights[k]); if (!Number.isFinite(v) || v < 0 || v > 100) return res.status(400).json({ error: `Poids invalide pour « ${CRITERIA_LABELS[k]} » (0 à 100)` }); w[k] = v }
+        if (!Object.values(w).some(v => v > 0)) return res.status(400).json({ error: 'Au moins un poids doit être supérieur à 0' })
+        config.weights = w
+      }
+      if (body.alert_high_email !== undefined) config.alert_high_email = !!body.alert_high_email
+      if (body.weekly_digest !== undefined) config.weekly_digest = !!body.weekly_digest
+      if (body.max_competitors !== undefined) { const m = Math.round(Number(body.max_competitors)); if (!(m >= 1 && m <= 20)) return res.status(400).json({ error: 'Nombre de candidats : de 1 à 20' }); config.max_competitors = m }
+      const { error } = await supabase.from('agents').update({ config, updated_at: now }).eq('slug', 'oscar')
+      if (error) return res.status(500).json({ error: error.message })
+      let rescored = 0
+      if (body.weights) { // recalcul immédiat depuis les faits déjà relevés (aucun appel Claude)
+        const { scoreCompetitor } = require('../../lib/oscar/score')
+        const { visibilityMap } = require('../../lib/oscar')
+        const vis = await visibilityMap(supabase)
+        const { data: comps } = await supabase.from('competitors').select('id, domain, ads_seen').eq('status', 'approuvé')
+        for (const c of comps || []) {
+          const { data: facts } = await supabase.from('competitor_facts').select('kind, value, evidence, meta, superseded_at').eq('competitor_id', c.id).is('superseded_at', null)
+          if (!(facts || []).length) continue
+          const sc = scoreCompetitor(c, facts, vis.get(c.domain), config.weights)
+          await supabase.from('competitors').update({ score: sc.score, score_detail: sc.detail, scored_at: now }).eq('id', c.id)
+          rescored++
+        }
+      }
+      return res.status(200).json({ ok: true, rescored })
+    }
+    return res.status(405).json({ error: 'Method not allowed' })
+  } catch (e) {
+    if (missing020(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_020 })
+    return res.status(500).json({ error: e.message })
+  }
 }
 
 // ── tenders (onglet « Alice - Appels d'offres ») ─────────────────────────────────
