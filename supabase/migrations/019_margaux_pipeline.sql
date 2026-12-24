@@ -138,12 +138,29 @@ $$;
 revoke all on function claude_usage_add(date, text, text, bigint, bigint, bigint) from public, anon, authenticated;
 grant execute on function claude_usage_add(date, text, text, bigint, bigint, bigint) to service_role;
 
+-- ── 6 bis. Objectifs mensuels de chiffre d'affaires signé (HT) ─────────────────
+-- Décision de Nordine du 24/12/2026, modifiables dans l'onglet KPI.
+-- Janvier–mars 2027 : 10 000 €/mois ; avril–septembre : 30 000 € ;
+-- octobre–décembre : 50 000 €.
+create table if not exists revenue_targets (
+  month       date primary key check (extract(day from month) = 1),   -- 1er du mois
+  target_ht   numeric(12,2) not null check (target_ht >= 0),
+  updated_at  timestamptz not null default now()
+);
+insert into revenue_targets (month, target_ht) values
+  ('2027-01-01', 10000), ('2027-02-01', 10000), ('2027-03-01', 10000),
+  ('2027-04-01', 30000), ('2027-05-01', 30000), ('2027-06-01', 30000),
+  ('2027-07-01', 30000), ('2027-08-01', 30000), ('2027-09-01', 30000),
+  ('2027-10-01', 50000), ('2027-11-01', 50000), ('2027-12-01', 50000)
+on conflict (month) do nothing;
+
 alter table deals enable row level security;
 alter table deal_events enable row level security;
 alter table margaux_actions enable row level security;
 alter table margaux_reports enable row level security;
 alter table channel_costs enable row level security;
 alter table claude_usage enable row level security;
+alter table revenue_targets enable row level security;
 
 -- ── 7. Margaux dans la liste des agents (pause / reprise depuis le tableau de bord)
 insert into agents (slug, name, role, config) values

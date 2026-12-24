@@ -43,6 +43,11 @@
     .mg-up{color:var(--green)} .mg-down{color:var(--red)}
     .mg-kpi td,.mg-kpi th{font-size:.76rem;white-space:nowrap}
     .mg-report{white-space:pre-wrap;font-size:.84rem;line-height:1.5}
+    .mg-goal{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:8px 0}
+    .mg-goal .v{font-size:1.15rem;font-weight:700} .mg-goal .l{color:var(--muted);font-size:.72rem}
+    .mg-bar-bg{height:10px;background:var(--surface2);border-radius:6px;overflow:hidden;margin:6px 0}
+    .mg-bar-fg{height:100%;background:var(--green)}
+    .mg-tg input{width:90px}
   `
   document.head.appendChild(css)
 
@@ -242,6 +247,10 @@
       <button class="mg-btn" id="mg-k-next">Période suivante ▶</button>
       <span class="mg-status" id="mg-k-label"></span>
     </div>
+    <div class="mg-panel"><h3>Objectif du mois (montant signé HT)</h3><div id="mg-t-now" class="mg-status">…</div>
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-size:.8rem">Objectifs mensuels — modifier</summary>
+        <div class="mg-bar" style="margin-top:8px"><button class="mg-btn" id="mg-t-prev">◀</button><strong id="mg-t-year"></strong><button class="mg-btn" id="mg-t-next">▶</button><span class="mg-status" id="mg-t-msg">Videz une case pour retirer l'objectif du mois.</span></div>
+        <div id="mg-t-list"></div></details></div>
     <div id="mg-k-body"><div class="empty-state"><span class="spinner"></span></div></div>
     <div class="mg-panel"><h3>Coûts saisis par canal (publicité, annuaires…)</h3>
       <div class="mg-bar"><select id="mg-c-channel"></select><input id="mg-c-month" type="month"><input id="mg-c-amount" placeholder="Montant €" size="9" inputmode="decimal"><input id="mg-c-note" placeholder="Note (facultatif)"><button class="mg-btn" id="mg-c-save">Enregistrer</button><span class="mg-status" id="mg-c-msg"></span></div>
@@ -270,12 +279,41 @@
     return `<tr><td><strong>${esc(label)}</strong></td>${METRICS.map(([k, , u]) => `<td${k.startsWith('cost') ? why : ''}>${fmtV(m[k], u)}${trend(k, m[k], prev[k])}</td>`).join('')}<td>${eur(pipeline.value_ht)} <span class="mg-status">(${pipeline.open_quotes} devis${pipeline.without_amount ? `, ${pipeline.without_amount} sans montant` : ''})</span></td></tr>`
   }
 
+  const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+  const monthName = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`
+  function renderTarget(t) {
+    if (!t) return ''
+    if (t.target_ht == null) return `Aucun objectif pour ${monthName(t.month)}. Montant signé ce mois : ${eur(t.signed_ht)}. Saisissez-en un ci-dessous.`
+    const pctW = Math.min(100, t.progress_pct || 0)
+    const rate = t.quote_to_signed_pct == null ? '—' : `${String(t.quote_to_signed_pct).replace('.', ',')} % (${t.rate_signed} signé(s) sur ${t.rate_quotes} devis des ${t.rate_window_days} derniers jours)`
+    return `<div class="mg-bar-bg"><div class="mg-bar-fg" style="width:${pctW}%"></div></div>
+      <div class="mg-goal">
+        <div><div class="v">${eur(t.signed_ht)} / ${eur(t.target_ht)}</div><div class="l">signé en ${monthName(t.month)} (${t.signed_count} affaire(s)${t.signed_without_amount ? `, dont ${t.signed_without_amount} sans montant` : ''}) · ${t.progress_pct == null ? '—' : String(t.progress_pct).replace('.', ',') + ' %'}</div></div>
+        <div><div class="v">${eur(t.gap_ht)}</div><div class="l">écart à combler · ${t.days_left} jour(s) restant(s)</div></div>
+        <div><div class="v">${t.quotes_needed == null ? '—' : t.quotes_needed + ' devis'}</div><div class="l">${t.quotes_needed == null ? esc(t.why || '') : 'à envoyer pour combler l\'écart (estimation au taux actuel)'}</div></div>
+        <div><div class="v">${t.quotes_sent_this_month}</div><div class="l">devis envoyés ce mois-ci</div></div>
+      </div>
+      <div class="mg-status">Taux devis → signé : ${rate} · montant moyen signé : ${eur(t.avg_signed_ht)}. Le volume nécessaire = écart ÷ (montant moyen signé × taux) : c'est une estimation, pas une prévision.</div>`
+  }
+  function renderTargets(list, year) {
+    $('mg-t-year').textContent = year
+    $('mg-t-list').innerHTML = `<div class="table-wrap mg-kpi"><div class="table-scroll"><table class="mg-tg"><thead><tr><th>Mois</th><th>Objectif HT</th><th>Signé HT</th><th>Atteint</th></tr></thead><tbody>${list.map(m => `<tr><td>${monthName(m.month)}</td><td><input data-month="${m.month}" value="${m.target_ht == null ? '' : m.target_ht}" inputmode="decimal"> €</td><td>${eur(m.signed_ht)}</td><td>${m.target_ht ? Math.round(100 * m.signed_ht / m.target_ht) + ' %' : '—'}</td></tr>`).join('')}</tbody></table></div></div>`
+    $('mg-t-list').querySelectorAll('input[data-month]').forEach(inp => {
+      inp.onchange = () => API('/api/admin/dashboard?resource=margaux', { method: 'POST', body: JSON.stringify({ action: 'target', month: inp.dataset.month, target_ht: inp.value }) })
+        .then(r => { $('mg-t-msg').textContent = r.error ? `Erreur : ${r.error}` : `Objectif de ${monthName(inp.dataset.month)} enregistré.`; if (!r.error) loadKpi() })
+    })
+  }
+  $('mg-t-prev').onclick = () => { state.kpi.year = (state.kpi.year || Number(today().slice(0, 4))) - 1; loadKpi() }
+  $('mg-t-next').onclick = () => { state.kpi.year = (state.kpi.year || Number(today().slice(0, 4))) + 1; loadKpi() }
+
   function loadKpi() {
     const { period, offset } = state.kpi
     $('mg-k-body').innerHTML = '<div class="empty-state"><span class="spinner"></span></div>'
-    API(`/api/admin/dashboard?resource=margaux&view=kpi&period=${period}&offset=${offset}`).then(r => {
-      if (r.migrationMissing || r.error) { $('mg-k-body').innerHTML = `<div class="empty-state">${esc(r.message || r.error)}</div>`; return }
+    API(`/api/admin/dashboard?resource=margaux&view=kpi&period=${period}&offset=${offset}${state.kpi.year ? `&year=${state.kpi.year}` : ''}`).then(r => {
+      if (r.migrationMissing || r.error) { $('mg-k-body').innerHTML = `<div class="empty-state">${esc(r.message || r.error)}</div>`; $('mg-t-now').textContent = '—'; return }
       state.meta = state.meta || r.meta
+      $('mg-t-now').innerHTML = renderTarget(r.target)
+      renderTargets(r.targets || [], r.targetYear)
       const k = r.kpi
       $('mg-k-label').textContent = `${day(k.period.start)} → ${day(k.period.end)} · comparé à ${day(k.previousPeriod.start)} → ${day(k.previousPeriod.end)}`
       $('mg-k-next').disabled = offset >= 0
@@ -289,7 +327,7 @@
       $('mg-r-list').innerHTML = (r.reports || []).length ? r.reports.map(x => `<details ${x === r.reports[0] ? 'open' : ''} style="margin-bottom:8px"><summary style="cursor:pointer;font-size:.82rem">Semaine du ${day(x.period_start)} au ${day(x.period_end)} — rédigée le ${fmtDate(x.created_at)}</summary>${x.report_check ? `<div class="mg-warn">⚠️ ${esc(x.report_check)}</div>` : ''}<div class="mg-report">${esc(x.report)}</div></details>`).join('') : '<div class="mg-status">Aucune analyse pour l\'instant.</div>'
     })
   }
-  $('mg-k-period').onchange = (e) => { state.kpi = { period: e.target.value, offset: 0 }; loadKpi() }
+  $('mg-k-period').onchange = (e) => { state.kpi = { ...state.kpi, period: e.target.value, offset: 0 }; loadKpi() }
   $('mg-k-prev').onclick = () => { state.kpi.offset--; loadKpi() }
   $('mg-k-next').onclick = () => { if (state.kpi.offset < 0) { state.kpi.offset++; loadKpi() } }
   $('mg-c-save').onclick = () => {

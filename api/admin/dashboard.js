@@ -1350,7 +1350,7 @@ async function pendingTopicsList(supabase) {
 // Migration 019. Margaux ne contacte personne : ici seulement les lectures et
 // les décisions de Nordine (affaires, étapes, actions faites, coûts saisis).
 const MIGRATION_019 = 'Migration 019 non exécutée dans Supabase : le pipeline de Margaux n\'est pas encore disponible.'
-const missing019 = (error) => error && /deals|deal_events|margaux_|channel_costs|claude_usage|does not exist|schema cache/i.test(error.message || '')
+const missing019 = (error) => error && /deals|deal_events|margaux_|channel_costs|claude_usage|revenue_targets|does not exist|schema cache/i.test(error.message || '')
 const DEAL_FIELDS = ['title', 'channel', 'company_type', 'contact_name', 'contact_email', 'contact_phone', 'service', 'city', 'department', 'amount_ht', 'next_action', 'next_action_due', 'notes', 'quote_id', 'merged_into', 'lead_at', 'first_reply_at', 'quote_sent_at']
 
 function cleanDealFields(body, M) {
@@ -1382,14 +1382,17 @@ async function handleMargaux(req, res, supabase) {
       const { loadCostContext } = require('../../lib/margaux/weekly')
       const kind = req.query.period === 'month' ? 'month' : 'week'
       const offset = Math.max(-24, Math.min(0, Number(req.query.offset) || 0))
-      const [{ data: deals, error }, ctx, { data: reports }] = await Promise.all([
+      const { targetProgress, yearView } = require('../../lib/margaux/targets')
+      const [{ data: deals, error }, ctx, { data: reports }, { data: targets, error: tErr }] = await Promise.all([
         supabase.from('deals').select('channel, stage, amount_ht, lead_at, first_reply_at, quote_sent_at, signed_at, merged_into').is('merged_into', null).limit(10000),
         loadCostContext(supabase),
-        supabase.from('margaux_reports').select('id, period_start, period_end, report, report_check, dry_run, model, created_at').order('created_at', { ascending: false }).limit(12)
+        supabase.from('margaux_reports').select('id, period_start, period_end, report, report_check, dry_run, model, created_at').order('created_at', { ascending: false }).limit(12),
+        supabase.from('revenue_targets').select('month, target_ht').order('month').limit(240)
       ])
-      if (missing019(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019 })
+      if (missing019(error) || missing019(tErr)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019 })
       if (error) return res.status(500).json({ error: error.message })
-      return res.status(200).json({ kpi: computeKpis(deals || [], { kind, offset, ...ctx }), costs: ctx.costs, reports: reports || [], meta })
+      const year = Math.max(2020, Math.min(2100, Number(req.query.year) || Number(new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' }).slice(0, 4))))
+      return res.status(200).json({ kpi: computeKpis(deals || [], { kind, offset, ...ctx }), target: targetProgress(deals || [], targets || []), targets: yearView(deals || [], targets || [], year), targetYear: year, costs: ctx.costs, reports: reports || [], meta })
     }
     if (req.method === 'GET') {
       if (req.query.sync === '1') {
@@ -1469,6 +1472,22 @@ async function handleMargaux(req, res, supabase) {
       const { data, error } = await supabase.from('deal_events').select('from_stage, to_stage, note, created_at').eq('deal_id', body.id).order('created_at', { ascending: true }).limit(100)
       if (error) return res.status(500).json({ error: error.message })
       return res.status(200).json({ events: data || [] })
+    }
+
+    if (body.action === 'target') {
+      if (!/^\d{4}-\d{2}$/.test(String(body.month || ''))) return res.status(400).json({ error: 'mois invalide (AAAA-MM)' })
+      const raw = String(body.target_ht ?? '').replace(/[\s  €]/g, '').replace(',', '.')
+      if (raw === '') {
+        const { error } = await supabase.from('revenue_targets').delete().eq('month', `${body.month}-01`)
+        if (error) return res.status(500).json({ error: missing019(error) ? MIGRATION_019 : error.message })
+        return res.status(200).json({ ok: true, removed: true })
+      }
+      const amount = Number(raw)
+      if (!Number.isFinite(amount) || amount < 0 || amount > 100000000) return res.status(400).json({ error: 'montant invalide' })
+      const { error } = await supabase.from('revenue_targets').upsert({ month: `${body.month}-01`, target_ht: amount, updated_at: now }, { onConflict: 'month' })
+      if (error) return res.status(500).json({ error: missing019(error) ? MIGRATION_019 : error.message })
+      await logActivity(supabase, { agent: 'margaux', kind: 'admin_action', summary: `Objectif ${body.month} : ${amount} € HT` })
+      return res.status(200).json({ ok: true })
     }
 
     if (body.action === 'cost') {

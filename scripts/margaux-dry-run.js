@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Margaux — daily routine (step 3) + weekly analysis (step 4), WITHOUT any
 // email and WITHOUT any database write. Prints counts only (no personal data).
-//   node scripts/margaux-dry-run.js [--max-drafts=5] [--demo]
+//   node scripts/margaux-dry-run.js [--max-drafts=5] [--demo] [--date=2027-01-20]
+// --date simulates « today » (the 2027 targets start in January).
 // With SUPABASE_URL + SUPABASE_SERVICE_KEY: reads the real data (read-only).
 //   If migration 019 is not run yet, the deals are rebuilt in memory from the
 //   sources (leads, devis, réponses, appels d'offres suivis).
@@ -15,10 +16,12 @@ const { runDailyRoutine } = require('../lib/margaux/routine')
 const { runWeeklyReport } = require('../lib/margaux/weekly')
 const { computeKpis, CLAUDE_PRICE } = require('../lib/margaux/kpi')
 const { ACTION_KINDS, CHANNELS } = require('../lib/margaux/constants')
+const { targetProgress, DEFAULT_TARGETS } = require('../lib/margaux/targets')
 
 const maxDrafts = Number((process.argv.find(a => a.startsWith('--max-drafts=')) || '--max-drafts=5').split('=')[1])
 const demo = process.argv.includes('--demo') || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY
-const now = new Date()
+const dateArg = (process.argv.find(a => a.startsWith('--date=')) || '').split('=')[1]
+const now = dateArg ? new Date(`${dateArg}T09:00:00Z`) : new Date()
 const ago = (d, h = 0) => new Date(now - d * 86400000 - h * 3600000).toISOString()
 const dueAgo = (d) => ago(d).slice(0, 10)
 
@@ -78,6 +81,20 @@ async function realDeals() {
     if (sample) console.log(`\nExemple de brouillon (affaire de démonstration « ${sample.deal.title} », ${sample.draft_kind}) :\n${sample.draft_subject ? `Objet : ${sample.draft_subject}\n` : ''}${sample.draft_text}${sample.draft_check ? `\n⚠️ ${sample.draft_check}` : ''}`)
   }
 
+  // Objectif du mois (revenue_targets ; valeurs de la migration 019 si la table n'existe pas encore)
+  let targets = DEFAULT_TARGETS, targetsFrom = 'objectifs 2027 de la migration 019 (table pas encore créée ou données de démonstration)'
+  if (!demo && src.migration) {
+    const { data, error } = await src.supabase.from('revenue_targets').select('month, target_ht').limit(240)
+    if (!error) { targets = data || []; targetsFrom = 'table revenue_targets' }
+  }
+  const tp = targetProgress(deals, targets, { now })
+  console.log(`\n══ Objectif de ${tp.month} (${targetsFrom}) ══`)
+  if (tp.target_ht == null) console.log(`Aucun objectif pour ce mois. Signé : ${tp.signed_ht} € HT.`)
+  else {
+    console.log(`Signé ${tp.signed_ht} € HT sur ${tp.target_ht} € (${tp.progress_pct} %) · écart ${tp.gap_ht} € · ${tp.days_left} jour(s) restant(s) · ${tp.quotes_sent_this_month} devis envoyé(s) ce mois`)
+    console.log(`Taux devis → signé (90 j) : ${tp.quote_to_signed_pct ?? '—'} % (${tp.rate_signed}/${tp.rate_quotes}) · montant moyen signé : ${tp.avg_signed_ht ?? '—'} € · devis à envoyer (estimation au taux actuel) : ${tp.quotes_needed ?? '—'}${tp.why ? ` — ${tp.why}` : ''}`)
+  }
+
   // Étape 4 — analyse hebdomadaire (non enregistrée)
   const ctx = { usage: [], usageSince: null, costs: [] }
   const openActions = routine.items.map(i => ({ deal_id: i.deal.id, kind: i.kind }))
@@ -85,7 +102,7 @@ async function realDeals() {
   console.log(`\n══ KPI semaine du ${kpiWeek.period.start} au ${kpiWeek.period.end} (tous canaux) ══`)
   const t = kpiWeek.total.current
   console.log(`Leads ${t.leads} · lead→devis ${t.lead_to_quote_pct ?? '—'} % · devis ${t.quotes_sent} · devis→signé ${t.quote_to_signed_pct ?? '—'} % · signés ${t.signed} (${t.signed_amount_ht} € HT) · 1re réponse ${t.avg_first_reply_hours ?? '—'} h · devis en cours ${kpiWeek.total.pipeline.open_quotes} (${kpiWeek.total.pipeline.value_ht} € HT)`)
-  const report = await runWeeklyReport({ supabase: null, dryRun: true, now, deals, openActions, ctx })
+  const report = await runWeeklyReport({ supabase: null, dryRun: true, now, deals, openActions, ctx, targets })
   console.log(`\n══ Analyse hebdomadaire (non enregistrée) ══`)
   if (demo || !hasKey) console.log(report.report)
   else console.log(`${report.report.length} caractères rédigés (contenu non affiché : données réelles)`)
