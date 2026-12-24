@@ -29,8 +29,8 @@ create table if not exists competitors (
   sheet_at         timestamptz,
   ads_seen         boolean,                           -- publicités vues par Nordine dans les bibliothèques publiques (null = pas vérifié)
   ads_checked_at   timestamptz,
-  last_seen_in_search date,                           -- dernière semaine où il est sorti dans nos recherches
-  absent_weeks     integer not null default 0,        -- semaines consécutives absent de nos recherches
+  last_seen_in_search date,                           -- dernier passage de recherche (lundi qui ouvre la quinzaine) où il est sorti
+  absent_weeks     integer not null default 0,        -- passages de recherche consécutifs (un toutes les 2 semaines) où il est absent
   facts_at         timestamptz,                       -- dernière extraction des faits
   notes            text,
   created_at       timestamptz not null default now(),
@@ -85,10 +85,10 @@ create table if not exists competitor_changes (
 );
 create index if not exists idx_competitor_changes_detected on competitor_changes(detected_at desc);
 
--- ── 5. Résultats de recherche (une photo par requête et par semaine) ────────────
+-- ── 5. Résultats de recherche (une photo par requête et par quinzaine) ────────────
 create table if not exists competitor_serp (
   id          uuid primary key default gen_random_uuid(),
-  week        date not null,                          -- lundi de la semaine
+  week        date not null,                          -- lundi qui ouvre la quinzaine (recherches un lundi sur deux)
   query       text not null,
   location    text not null,                          -- France, Paris, Perpignan
   results     jsonb not null,                         -- [{position, url, domain, title}]

@@ -49,7 +49,7 @@
       </div>
     </div>
     <div class="oc-bar">
-      <button class="oc-btn" id="oc-discover" title="Lance les 36 recherches de la semaine et propose des candidats, sans email">🔎 Chercher des concurrents</button>
+      <button class="oc-btn" id="oc-discover" title="Lance les 36 recherches de la quinzaine (faites d'office un lundi sur deux) et propose des candidats, sans email">🔎 Chercher des concurrents</button>
       <button class="oc-btn" id="oc-run" title="Relit les pages des concurrents suivis, sans email">▶ Lancer la veille maintenant</button>
       <span class="oc-status" id="oc-status"></span>
     </div>
@@ -80,7 +80,7 @@
     const disc = c.discovery || {}
     return `<div class="oc-card" data-id="${c.id}">
       <h3><span class="oc-score">${c.score ?? '—'}</span>/100 ${esc(c.name)} <span class="badge ${c.category === 'direct' ? 'badge-hot' : 'badge-mairie'}">${c.category === 'direct' ? 'direct (drone)' : c.category === 'indirect' ? 'indirect' : 'à vérifier'}</span></h3>
-      <div class="oc-meta"><a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(c.domain)} ↗</a><span>noté le ${day(c.scored_at)}</span><span>vu dans ${disc.appearances ?? '—'} de nos recherches (approximation)</span>${c.absent_weeks ? `<span style="color:var(--orange)">absent des recherches depuis ${c.absent_weeks} semaine(s)</span>` : ''}</div>
+      <div class="oc-meta"><a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(c.domain)} ↗</a><span>noté le ${day(c.scored_at)}</span><span>vu dans ${disc.appearances ?? '—'} de nos recherches (approximation)</span>${c.absent_weeks ? `<span style="color:var(--orange)">absent de ${c.absent_weeks} passage(s) de recherche (un toutes les 2 semaines)</span>` : ''}</div>
       <div class="oc-grid"><div>${criteriaTable(c)}</div><div>
         <h4>Publicité (bibliothèques publiques)</h4>
         <div class="oc-bar" style="margin:4px 0">${adLinks(c)}</div>
@@ -148,7 +148,7 @@
     } else {
       const b = d.budget
       const rows = d.runs.map(r => `<tr><td class="td-date">${fmtDate(r.started_at)}</td><td>${esc(r.kind)} · ${esc(r.trigger || '')}</td><td>${r.pages_fetched} / ${r.pages_skipped}</td><td>${r.searches}</td><td>${r.changes_found}</td><td>${Number(r.cost_eur).toFixed(3)} €</td><td>${r.emails_sent}${r.budget_stopped ? ' · <strong style="color:var(--red)">budget atteint</strong>' : ''}</td><td style="color:var(--red)">${esc(r.error || '')}</td></tr>`).join('')
-      body.innerHTML = `<div class="oc-card"><h3>Budget du mois : ${b.spent_eur == null ? '—' : b.spent_eur.toFixed(2)} € sur ${b.cap_eur} €</h3><div class="oc-status">Estimation au tarif public (tokens Claude + 10 $ les 1 000 recherches). Plafond : variable OSCAR_MONTHLY_BUDGET_EUR. Oscar s'arrête et vous écrit s'il est atteint.</div></div>
+      body.innerHTML = `<div class="oc-card"><h3>Budget du mois : ${b.spent_eur == null ? '—' : b.spent_eur.toFixed(2)} € sur ${b.cap_eur} €</h3><div class="oc-status">Estimation au tarif public (tokens Claude : Haiku pour les recherches, le tri et les changements, Sonnet pour les scores et les fiches ; + 10 $ les 1 000 recherches). Plafond : variable OSCAR_MONTHLY_BUDGET_EUR. Oscar s'arrête et vous écrit s'il est atteint.</div></div>
         <div class="table-wrap"><div class="table-scroll"><table><thead><tr><th>Passage</th><th>Type</th><th>Pages lues / ignorées</th><th>Recherches</th><th>Changements</th><th>Coût</th><th>Emails</th><th>Erreur</th></tr></thead><tbody>${rows || '<tr><td colspan="8">Aucun passage.</td></tr>'}</tbody></table></div></div>`
     }
   }
