@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Génère les visuels de test (Partie 5) avec la clé Gemini de .env.local.
+// Génère les visuels de test (Partie 5) avec Google Vertex AI.
+// Authentification : gcloud Application Default Credentials (gcloud auth application-default login),
+// projet lu dans .env.local (GOOGLE_CLOUD_PROJECT). Aucune clé API ni fichier de compte de service.
 //   node scripts/visuals-generate.js            → tout ce qui manque
 //   node scripts/visuals-generate.js photos     → seulement les 4 photos
 //   (étapes : photos, videos, avatars, loop)
-// La clé n'est jamais affichée. Plafond dur : 15 € (compté en dollars, donc plus strict).
+// Aucun secret n'est affiché. Plafond dur : 15 € (compté en dollars, donc plus strict).
 // Les fichiers bruts restent dans .private-refs/out/ (jamais publiés) ;
 // seules les versions WebP / MP4 finales sont copiées dans preview/visuels/ et admin/avatars/.
 'use strict'
@@ -18,18 +20,26 @@ const AVA = path.join(ROOT, 'admin', 'avatars')
 const LEDGER = path.join(RAW, 'ledger.json')
 const BUDGET = 15 // € (comparé à des dollars : marge de sécurité)
 
-// Tarifs publics Gemini (offre payante), en dollars.
-const PRICE = {
-  'gemini-nano-banana-3': { '1K': 0.0336, '2K': 0.0504, '4K': 0.1 },
-  'gemini-omni-1.2-flash': { perSecond720: 0.07 },
-}
-const IMAGE_MODEL = 'gemini-nano-banana-3'
-const VIDEO_MODEL = 'gemini-omni-1.2-flash'
+// Tarifs publics, en dollars. Image : coût calculé sur les jetons réellement facturés.
+const IMAGE_MODEL = 'gemini-3.1-flash-image'
+const IMAGE_PRICE = { inPerMTok: 0.5, outPerMTok: 60, outTokens: { '1K': 1120, '2K': 1680 } }
+const VIDEO_MODEL = 'veo-3.1-fast-generate-001'
+const VIDEO_USD_PER_SECOND = 0.15 // estimation prudente (vidéo sans son), à confirmer dans Facturation
+const VIDEO_REGION = 'us-central1'
 
-function readKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY
-  const line = fs.readFileSync(path.join(ROOT, '.env.local'), 'utf8').split('\n').find((l) => l.startsWith('GEMINI_API_KEY='))
-  return line ? line.slice('GEMINI_API_KEY='.length).trim().replace(/^["']|["']$/g, '') : ''
+function envLocal(name) {
+  if (process.env[name]) return process.env[name]
+  const line = fs.readFileSync(path.join(ROOT, '.env.local'), 'utf8').split('\n').find((l) => l.startsWith(name + '='))
+  return line ? line.slice(name.length + 1).trim().replace(/^["']|["']$/g, '') : ''
+}
+let PROJECT = ''
+let LOCATION = 'global'
+let tokenCache = { value: '', at: 0 }
+function accessToken() {
+  if (tokenCache.value && Date.now() - tokenCache.at < 30 * 60 * 1000) return tokenCache.value
+  const { execFileSync } = require('child_process')
+  tokenCache = { value: execFileSync('gcloud', ['auth', 'application-default', 'print-access-token'], { encoding: 'utf8' }).trim(), at: Date.now() }
+  return tokenCache.value
 }
 
 const ledger = fs.existsSync(LEDGER) ? JSON.parse(fs.readFileSync(LEDGER, 'utf8')) : { spent: 0, calls: [] }
@@ -40,7 +50,7 @@ function charge(label, cost) {
 }
 function canSpend(cost) { return ledger.spent + cost <= BUDGET }
 
-const NO_TEXT = 'Absolutely no text, no letters, no logos, no signs, no brand names anywhere in the image, including on the drone and on the buildings. No people.'
+const NO_TEXT = 'Absolutely no text, no letters, no numbers, no logos, no signs, no brand names anywhere in the image, including on the drone and on the buildings. No people, no cars, no licence plates.'
 const PHOTO = 'Photorealistic professional photograph, full-frame camera, natural daylight, true-to-life colours, documentary style, sharp focus.'
 
 const PHOTOS = [
@@ -82,42 +92,64 @@ const AVATARS = [
   // Les 6 autres (Marco, Alice, Chloé, Hugo, Margaux, Sacha) seront ajoutés après validation du style.
 ]
 
-async function call(body, key) {
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': '2026-05-20' },
-    body: JSON.stringify(body),
-  })
-  const txt = await res.text()
-  if (!res.ok) {
-    let msg = txt.slice(0, 300)
-    try { msg = JSON.parse(txt).error.message.split('.')[0] } catch {}
-    throw new Error(`HTTP ${res.status} : ${msg}`)
+// Réessaie sur limite de débit (429, non facturé) : 20 s, 40 s, 80 s.
+async function fetchRetry(url, opts) {
+  for (let i = 0; ; i++) {
+    const res = await fetch(url, opts)
+    if (res.status !== 429 || i >= 3) return res
+    await new Promise((r) => setTimeout(r, 20000 * 2 ** i))
   }
-  const j = JSON.parse(txt)
-  for (const s of j.steps || []) {
-    if (s.type !== 'model_output') continue
-    for (const c of s.content || []) if ((c.type === 'image' || c.type === 'video') && c.data) return Buffer.from(c.data, 'base64')
-  }
-  throw new Error('réponse sans image ni vidéo')
 }
-const b64 = (f) => ({ type: 'image', mime_type: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', data: fs.readFileSync(f).toString('base64') })
+const headers = () => ({ Authorization: `Bearer ${accessToken()}`, 'Content-Type': 'application/json', 'x-goog-user-project': PROJECT })
+const errText = async (res) => { const t = await res.text(); try { return `HTTP ${res.status} : ${JSON.parse(t).error.message.slice(0, 200)}` } catch { return `HTTP ${res.status} : ${t.slice(0, 200)}` } }
+const part = (f) => ({ inlineData: { mimeType: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', data: fs.readFileSync(f).toString('base64') } })
 
-async function genImage(key, label, prompt, refs, out, aspect, size) {
+async function genImage(_key, label, prompt, refs, out, aspect, size) {
   if (fs.existsSync(out)) return console.log(`= ${label} déjà généré`)
-  const cost = PRICE[IMAGE_MODEL][size]
-  if (!canSpend(cost)) throw new Error(`budget : ${ledger.spent.toFixed(2)} dépensés, plafond ${BUDGET}`)
-  const buf = await call({ model: IMAGE_MODEL, input: [{ type: 'text', text: prompt }, ...refs.map(b64)], response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: aspect, image_size: size } }, key)
-  fs.writeFileSync(out, buf); charge(label, cost)
+  const estimate = IMAGE_PRICE.outTokens[size] * IMAGE_PRICE.outPerMTok / 1e6 + 0.002
+  if (!canSpend(estimate)) throw new Error(`budget : ${ledger.spent.toFixed(2)} dépensés, plafond ${BUDGET}`)
+  const host = LOCATION === 'global' ? 'aiplatform.googleapis.com' : `${LOCATION}-aiplatform.googleapis.com`
+  const res = await fetchRetry(`https://${host}/v1/projects/${PROJECT}/locations/${LOCATION}/publishers/google/models/${IMAGE_MODEL}:generateContent`, {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...refs.map(part)] }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect, imageSize: size } } }),
+  })
+  if (!res.ok) throw new Error(await errText(res))
+  const j = await res.json()
+  const u = j.usageMetadata || {}
+  const cost = ((u.promptTokenCount || 0) * IMAGE_PRICE.inPerMTok + (u.candidatesTokenCount || 0) * IMAGE_PRICE.outPerMTok) / 1e6
+  charge(label, cost) // facturé même si le modèle ne renvoie pas d'image
+  const img = j.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)
+  if (!img) throw new Error(`pas d'image (${j.candidates?.[0]?.finishReason || 'raison inconnue'})`)
+  fs.writeFileSync(out, Buffer.from(img.inlineData.data, 'base64'))
   console.log(`+ ${label} (${cost.toFixed(3)} $, total ${ledger.spent.toFixed(2)} $)`)
 }
-async function genVideo(key, label, prompt, image, out, seconds, aspect) {
+
+async function genVideo(_key, label, prompt, image, out, seconds, aspect, resizeMode = 'pad', personGeneration = 'dont_allow') {
   if (fs.existsSync(out)) return console.log(`= ${label} déjà généré`)
-  const cost = PRICE[VIDEO_MODEL].perSecond720 * seconds
+  const cost = VIDEO_USD_PER_SECOND * seconds
   if (!canSpend(cost)) throw new Error(`budget : ${ledger.spent.toFixed(2)} dépensés, plafond ${BUDGET}`)
-  const buf = await call({ model: VIDEO_MODEL, input: [b64(image), { type: 'text', text: prompt }], response_format: { type: 'video', duration: `${seconds}s`, resolution: '720p', aspect_ratio: aspect } }, key)
-  fs.writeFileSync(out, buf); charge(label, cost)
-  console.log(`+ ${label} (${cost.toFixed(2)} $, total ${ledger.spent.toFixed(2)} $)`)
+  const base = `https://${VIDEO_REGION}-aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/${VIDEO_REGION}/publishers/google/models/${VIDEO_MODEL}`
+  const img = part(image).inlineData
+  const res = await fetchRetry(`${base}:predictLongRunning`, {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ instances: [{ prompt, image: { bytesBase64Encoded: img.data, mimeType: img.mimeType } }], parameters: { durationSeconds: seconds, aspectRatio: aspect, resolution: '720p', generateAudio: false, sampleCount: 1, personGeneration, resizeMode } }),
+  })
+  if (!res.ok) throw new Error(await errText(res))
+  const { name } = await res.json()
+  charge(label, cost)
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 10000))
+    const r = await fetch(`${base}:fetchPredictOperation`, { method: 'POST', headers: headers(), body: JSON.stringify({ operationName: name }) })
+    if (!r.ok) throw new Error(await errText(r))
+    const op = await r.json()
+    if (!op.done) continue
+    if (op.error) throw new Error(`vidéo refusée : ${op.error.message}`)
+    const v = op.response?.videos?.[0]
+    if (!v?.bytesBase64Encoded) throw new Error(`pas de vidéo (${op.response?.raiMediaFilteredReasons?.join(', ') || 'filtrée'})`)
+    fs.writeFileSync(out, Buffer.from(v.bytesBase64Encoded, 'base64'))
+    return console.log(`+ ${label} (≈ ${cost.toFixed(2)} $, total ${ledger.spent.toFixed(2)} $)`)
+  }
+  throw new Error('vidéo : délai dépassé (10 min)')
 }
 
 async function toWebp(src, dest, width, quality = 80) {
@@ -131,12 +163,14 @@ function compressVideo(src, dest, extra = []) {
 
 async function main() {
   const only = process.argv[2]
-  const key = readKey()
-  if (!key) throw new Error('GEMINI_API_KEY absente de .env.local')
+  PROJECT = envLocal('GOOGLE_CLOUD_PROJECT')
+  LOCATION = envLocal('GOOGLE_CLOUD_LOCATION') || 'global'
+  if (!PROJECT) throw new Error('GOOGLE_CLOUD_PROJECT absent de .env.local')
+  const key = null
   for (const d of [RAW, PUB, AVA]) fs.mkdirSync(d, { recursive: true })
   const step = (s) => !only || only === s
   const errors = []
-  const attempt = async (label, fn) => { try { await fn() } catch (e) { errors.push(`${label} : ${e.message}`); console.log(`! ${label} : ${e.message}`); if (/HTTP 402|budget/.test(e.message)) throw e } }
+  const attempt = async (label, fn) => { try { await fn() } catch (e) { errors.push(`${label} : ${e.message}`); console.log(`! ${label} : ${e.message}`); if (/HTTP 40[123]|budget/.test(e.message)) throw e } }
 
   try {
     if (step('photos')) for (const p of PHOTOS) {
@@ -169,8 +203,8 @@ async function main() {
     if (step('loop')) {
       await attempt('boucle avatar victoria', async () => {
         const raw = path.join(RAW, 'avatar-victoria-loop.mp4')
-        await genVideo(key, 'boucle avatar victoria', 'Animate this character portrait as a calm, seamless idle loop: subtle breathing, one natural blink, a very small head tilt, then return exactly to the starting pose so the clip loops. Camera fixed. Silent: no sound, no dialogue. No text.', path.join(RAW, 'avatar-victoria.jpg'), raw, 4, '1:1')
-        compressVideo(raw, path.join(AVA, 'victoria-loop.mp4'), ['-vf', 'scale=256:256'])
+        await genVideo(key, 'boucle avatar victoria', 'Animate this character portrait as a calm, seamless idle loop: subtle breathing, one natural blink, a very small head tilt, then return exactly to the starting pose so the clip loops. Camera fixed. Silent: no sound, no dialogue. No text.', path.join(RAW, 'avatar-victoria.jpg'), raw, 4, '9:16', 'crop', 'allow_adult')
+        compressVideo(raw, path.join(AVA, 'victoria-loop.mp4'), ['-vf', 'crop=in_w:in_w,scale=256:256'])
       })
     }
   } catch (e) {
