@@ -21,6 +21,14 @@
   },
   "crons": [
     {
+      "path": "/api/agents/tasks?agent=oscar&action=daily",
+      "schedule": "30 5 * * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=oscar&action=digest",
+      "schedule": "0 7 * * 1"
+    },
+    {
       "path": "/api/agents/tasks?agent=blog-writer&action=weekly",
       "schedule": "0 8 * * 1"
     },
