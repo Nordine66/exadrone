@@ -35,6 +35,14 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'Invalid signature' })
   }
 
+  // Sacha : rebonds et plaintes de ses emails (événements à cocher sur ce même webhook dans Resend).
+  if (event.type === 'email.bounced' || event.type === 'email.complained') {
+    try {
+      const sacha = require('../../lib/sacha')
+      const r = await sacha.handleEmailEvent(getSupabase(), { resendId: event.data?.email_id, type: event.type === 'email.bounced' ? 'bounced' : 'complained', notify: sacha.nordineNotifier() })
+      return res.status(200).json({ received: true, sacha: !!r })
+    } catch (e) { console.error('Sacha event:', e.message); return res.status(200).json({ received: true }) }
+  }
   if (event.type !== 'email.received') return res.status(200).json({ ignored: true })
 
   const data = event.data || {}
@@ -59,6 +67,12 @@ module.exports = async (req, res) => {
     await supabase.from('prospects').update({ status: 'replied' }).eq('id', prospect.id)
   }
 
+  // Sacha : une réponse d'un syndic contacté arrête tout et crée l'affaire dans le pipeline.
+  let sachaTarget = null
+  if (!prospect) {
+    try { sachaTarget = await require('../../lib/sacha').handleReply(supabase, { email: fromEmail, subject, snippet: bodyText.slice(0, 500) }) } catch (e) { console.error('Sacha reply:', e.message) }
+  }
+
   await supabase.from('email_replies').insert({
     prospect_id: prospect?.id || null,
     from_email: fromEmail,
@@ -68,8 +82,8 @@ module.exports = async (req, res) => {
   })
 
   await logActivity(supabase, {
-    agent: prospect ? 'chloe' : null, kind: 'reply_received',
-    summary: `Réponse reçue de ${fromEmail}${prospect ? ' (prospect — relances de Hugo arrêtées)' : ''} : « ${subject} » — ${bodyText.slice(0, 160).replace(/\s+/g, ' ')}`,
+    agent: prospect ? 'chloe' : sachaTarget ? 'sacha' : null, kind: 'reply_received',
+    summary: `Réponse reçue de ${fromEmail}${prospect ? ' (prospect — relances de Hugo arrêtées)' : sachaTarget ? ` (syndic contacté par Sacha : ${sachaTarget.name} — relance annulée, affaire créée dans le pipeline)` : ''} : « ${subject} » — ${bodyText.slice(0, 160).replace(/\s+/g, ' ')}`,
     meta: { from: fromEmail, to: toEmail }
   })
 

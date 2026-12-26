@@ -418,6 +418,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
           KPI
         </button>
+        <button class="tab nav-item" data-tab="sacha">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-5h6v5"/></svg>
+          Sacha
+        </button>
         <button class="tab nav-item" data-tab="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
           Vue d'ensemble
@@ -518,6 +522,8 @@
         <!-- PIPELINE + KPI TABS — built by admin/margaux.js -->
         <div class="tab-content" id="tab-pipeline"></div>
         <div class="tab-content" id="tab-kpi"></div>
+        <!-- SACHA TAB — built by admin/sacha.js -->
+        <div class="tab-content" id="tab-sacha"></div>
 
         <!-- ALICE TAB — built by admin/alice.js -->
         <div class="tab-content" id="tab-alice"></div>
@@ -923,6 +929,7 @@ const TAB_META = {
   alice: { title: "Alice - Appels d'offres", subtitle: 'Veille BOAMP notée chaque matin — Alice ne contacte jamais un acheteur' },
   pipeline: { title: 'Pipeline', subtitle: 'Toutes les affaires, de la demande à la signature — Margaux prépare, vous envoyez' },
   kpi: { title: 'KPI', subtitle: 'Leads, devis, signatures et coûts par canal — chiffres réels uniquement' },
+  sacha: { title: 'Sacha', subtitle: 'Syndics de copropriété et bailleurs : cibles sourcées, emails à valider, envois et délivrabilité' },
   toitures: { title: 'Prospection toitures', subtitle: "Repérez les grands toits sales d'une zone et à qui ils appartiennent" },
   overview: { title: "Vue d'ensemble", subtitle: 'Activité commerciale récente' },
   leads: { title: 'Leads', subtitle: 'Toutes les demandes de devis reçues sur le site' },
@@ -962,6 +969,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'alice' && window.Alice) window.Alice.open()
     if (name === 'pipeline' && window.MargauxTabs) window.MargauxTabs.openPipeline()
     if (name === 'kpi' && window.MargauxTabs) window.MargauxTabs.openKpi()
+    if (name === 'sacha' && window.SachaTab) window.SachaTab.open()
     if (name === 'seo' && window.SeoTab) window.SeoTab.open()
     if (name === 'blog' && window.MarcoWorkflow) window.MarcoWorkflow.load()
   })
@@ -1130,6 +1138,7 @@ function renderAgentStats(a) {
   if (a.slug === 'marco') return `<span><strong>${s.articlesTotal ?? 0}</strong> articles</span><span><strong>${s.topicsPending ?? 0}</strong> sujets en attente</span>`
   if (a.slug === 'chloe') return `<span><strong>${s.sentToday ?? 0}</strong>/${a.config?.daily_limit ?? '—'} envoyés aujourd'hui <a href="#" onclick="editDailyLimit('${a.slug}',${a.config?.daily_limit ?? 25});return false;" title="Modifier la limite quotidienne">✏️</a></span><span><strong>${s.prospectsPending ?? 0}</strong> en attente</span><span><strong>${s.repliesTotal ?? 0}</strong> réponses</span><span><strong>${s.unsubscribesTotal ?? 0}</strong> désinscrits</span>`
   if (a.slug === 'margaux') return `<span>Pipeline et KPI : onglets « Pipeline » et « KPI »</span>`
+  if (a.slug === 'sacha') return `<span>Mode ${a.config?.mode === 'auto' ? 'automatique' : 'validation'} — onglet « Sacha »</span>`
   if (a.slug === 'hugo') return `<span><strong>${s.sentToday ?? 0}</strong> relances aujourd'hui</span><span><strong>${s.awaitingFollowup1 ?? 0}</strong> attente relance 1</span><span><strong>${s.awaitingFollowup2 ?? 0}</strong> attente relance 2</span>`
   return ''
 }
@@ -1963,6 +1972,7 @@ function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '�
 <script src="/admin/toitures.js"></script>
 <script src="/admin/alice.js"></script>
 <script src="/admin/margaux.js"></script>
+<script src="/admin/sacha.js"></script>
 <script src="/admin/marco.js"></script>
 <script src="/admin/seo.js"></script>
 </body>

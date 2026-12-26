@@ -144,6 +144,7 @@ module.exports = async (req, res) => {
     case 'outreach': return handleOutreach(req, res)
     case 'alice': return handleAlice(req, res)
     case 'margaux': return handleMargaux(req, res)
+    case 'sacha': return handleSacha(req, res)
     default: return res.status(400).json({ error: 'agent requis : blog-writer, followup, outreach, alice ou margaux' })
   }
 }
@@ -1266,6 +1267,34 @@ async function handleMargaux(req, res) {
   } catch (e) {
     console.error('Margaux error:', e)
     return res.status(500).json({ error: e.message })
+  }
+}
+
+// ── Sacha — prospection des syndics (lib/sacha) ─────────────────────────────────
+// action=prepare (cron 05:15 UTC) : registres publics → cibles, site et adresse
+//   générique publiée. action=daily (cron 06:15 UTC) : envois réglés, rebonds et
+//   plaintes (arrêt automatique), brouillons du jour et relances (lundi → jeudi),
+//   programmation des emails approuvés. Aucun email n'est écrit à un syndic sans
+//   approbation de Nordine tant que le mode est « validation » ; en mode test
+//   (settings.test_mode), tout part vers NOTIFICATION_EMAIL.
+async function handleSacha(req, res) {
+  const supabase = getSupabase()
+  if (await isAgentBlocked(supabase, 'sacha')) return res.status(200).json({ message: 'Sacha est en pause — rien n\'est préparé ni envoyé.' })
+  const sacha = require('../../lib/sacha')
+  const notify = isCronCall(req) ? sacha.nordineNotifier() : null
+  try {
+    if (req.query.action === 'prepare') {
+      const r = await sacha.runPrepare({ supabase, trigger: isCronCall(req) ? 'cron' : 'admin', notify })
+      await logActivity(supabase, { agent: 'sacha', kind: 'sacha_prepare', summary: `Sacha : ${r.discovered} nouvelle(s) cible(s), ${r.enriched} site(s) consulté(s), ${r.with_email} adresse(s) générique(s) trouvée(s)${r.budget_stopped ? ' — budget atteint' : ''}`, meta: r })
+      return res.status(200).json(r)
+    }
+    const settings = await getSettings(supabase)
+    const r = await sacha.runDaily({ supabase, trigger: isCronCall(req) ? 'cron' : 'admin', notify, settings })
+    await logActivity(supabase, { agent: 'sacha', kind: 'sacha_daily', summary: `Sacha (${r.mode}) : ${r.drafts} brouillon(s), ${r.followups} relance(s), ${r.schedule?.scheduled || 0} email(s) programmé(s)${r.stopped ? ' — en pause' : ''}${r.budget_stopped ? ' — budget atteint' : ''}`, meta: r })
+    return res.status(200).json(r)
+  } catch (e) {
+    console.error('Sacha error:', e)
+    return res.status(500).json({ error: /sacha_|relation/.test(e.message) ? 'Migration 021 non exécutée dans Supabase : Sacha n\'est pas encore disponible.' : e.message })
   }
 }
 

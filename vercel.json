@@ -87,6 +87,14 @@
     {
       "path": "/api/agents/tasks?agent=margaux&action=weekly",
       "schedule": "45 6 * * 1"
+    },
+    {
+      "path": "/api/agents/tasks?agent=sacha&action=prepare",
+      "schedule": "15 5 * * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=sacha&action=daily",
+      "schedule": "15 6 * * *"
     }
   ],
   "redirects": [

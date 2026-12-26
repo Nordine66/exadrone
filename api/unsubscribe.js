@@ -10,7 +10,9 @@ h1{font-size:1.2rem;margin:0 0 12px}p{color:#8b949e;font-size:.9rem;line-height:
 }
 
 module.exports = async (req, res) => {
-  if (req.method !== 'GET') return res.status(405).send('Method not allowed')
+  // POST = « désinscription en un clic » (RFC 8058) déclenchée par la messagerie
+  // via l'en-tête List-Unsubscribe-Post des emails de Sacha : même lien, même jeton.
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).send('Method not allowed')
 
   const { email, token } = req.query || {}
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -24,6 +26,9 @@ module.exports = async (req, res) => {
 
   await supabase.from('unsubscribes').upsert({ email: normalizedEmail }, { onConflict: 'email' })
   await supabase.from('prospects').update({ status: 'unsubscribed' }).eq('email', normalizedEmail)
+  // Sacha : cible désinscrite et emails programmés annulés (sans effet si la migration 021 n'est pas faite).
+  try { await require('../lib/sacha').handleUnsubscribe(supabase, normalizedEmail) } catch (e) { console.error('Sacha unsubscribe:', e.message) }
+  if (req.method === 'POST') return res.status(200).send('OK')
 
   return res.status(200).send(page('Désinscription confirmée', `L'adresse ${normalizedEmail} ne recevra plus aucun email de notre part. Cette préférence est permanente.`))
 }

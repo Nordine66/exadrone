@@ -37,6 +37,7 @@ module.exports = async (req, res) => {
     case 'marco': return handleMarco(req, res, supabase)
     case 'seo': return handleSeo(req, res, supabase)
     case 'margaux': return handleMargaux(req, res, supabase)
+    case 'sacha': return handleSacha(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -1502,6 +1503,118 @@ async function handleMargaux(req, res, supabase) {
     return res.status(400).json({ error: 'action inconnue' })
   } catch (e) {
     if (missing019(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019, meta })
+    return res.status(400).json({ error: e.message })
+  }
+}
+
+// ── Sacha (prospection des syndics) — onglet « Sacha » ───────────────────────────
+// Rien n'est envoyé à un syndic sans clic de Nordine en mode validation ; un
+// email approuvé part dans le créneau du jour (lundi → jeudi, 8 h 30 – 11 h 30)
+// ou du prochain jour d'envoi. Mode test (settings) : tout part vers Nordine.
+const MIGRATION_021 = 'Migration 021 non exécutée dans Supabase : Sacha n\'est pas encore disponible.'
+const missing021 = (error) => error && /sacha_|does not exist|schema cache/i.test(error.message || '')
+
+async function handleSacha(req, res, supabase) {
+  const sacha = require('../../lib/sacha')
+  const { WEIGHTS, CRITERIA_LABELS, SCHEDULE, monthlyBudgetEur, SENDER, fromAddress } = require('../../lib/sacha/config')
+  const { getSettings } = require('../../lib/settings')
+  const now = new Date().toISOString()
+  try {
+    if (req.method === 'GET') {
+      await sacha.settleSent(supabase)
+      const [{ data: drafts, error }, { data: emails }, { data: targets }, agent, auto, rates, settings, { data: runs }] = await Promise.all([
+        supabase.from('sacha_emails').select('*, sacha_targets(id, name, office_commune, department, zone, copros, lots, score, network, website, email, email_status, email_why, email_source_url, facts, status)').eq('status', 'à valider').order('step', { ascending: false }).order('created_at', { ascending: true }).limit(60),
+        supabase.from('sacha_emails').select('id, target_id, step, to_email, subject, status, scheduled_for, sent_at, redirected, last_event, error, auto, edited, sacha_targets(name, office_commune)').neq('status', 'à valider').order('updated_at', { ascending: false }).limit(150),
+        supabase.from('sacha_targets').select('id, name, kind, office_commune, department, zone, copros, lots, network, score, score_detail, website, email, email_status, email_why, email_source_url, status, excluded_reason, first_sent_at, followup_sent_at, replied_at, deal_id, facts, updated_at').order('score', { ascending: false, nullsFirst: false }).limit(400),
+        sacha.agentRow(supabase), sacha.autoUnlock(supabase), sacha.rates(supabase), getSettings(supabase),
+        supabase.from('sacha_runs').select('cost_eur, started_at').gte('started_at', `${new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' }).slice(0, 7)}-01T00:00:00+01:00`).limit(5000)
+      ])
+      if (missing021(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_021 })
+      if (error) return res.status(500).json({ error: error.message })
+      const counts = {}; (targets || []).forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1 })
+      return res.status(200).json({
+        drafts: drafts || [], emails: emails || [], targets: targets || [], counts,
+        agent: { status: agent.status, mode: agent.config.mode, stopped_reason: agent.config.stopped_reason || null, dns: agent.config.dns || null },
+        auto, rates, test_mode: !!settings.test_mode, paused_all: !!settings.paused_all,
+        budget: { spent_eur: (runs || []).reduce((x, r) => x + Number(r.cost_eur || 0), 0), cap_eur: monthlyBudgetEur() },
+        weights: WEIGHTS, criteria: CRITERIA_LABELS, schedule: SCHEDULE, sender: { ...SENDER, from: fromAddress() }
+      })
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    const body = req.body || {}
+    const settings = await getSettings(supabase)
+    const agent = await sacha.agentRow(supabase)
+    const mode = agent.config.mode === 'auto' ? 'auto' : 'validation'
+
+    if (body.action === 'approve') {
+      const ids = (Array.isArray(body.ids) ? body.ids : [body.id]).filter(Boolean).slice(0, 60)
+      if (!ids.length) return res.status(400).json({ error: 'id requis' })
+      if (ids.length === 1 && (body.subject != null || body.body != null)) {
+        const { checkDraft } = require('../../lib/sacha/writer')
+        const { data: e } = await supabase.from('sacha_emails').select('*, sacha_targets(*)').eq('id', ids[0]).single()
+        const subject = String(body.subject ?? e.subject).trim().slice(0, 120), text = String(body.body ?? e.body_text).trim().slice(0, 3000)
+        if (!subject || !text) return res.status(400).json({ error: 'objet et texte requis' })
+        const edited = subject !== e.subject || text !== e.body_text
+        await supabase.from('sacha_emails').update({ subject, body_text: text, edited: e.edited || edited, draft_check: edited ? checkDraft({ objet: subject, texte: text }, e.sacha_targets, { step: e.step }) : e.draft_check, updated_at: now }).eq('id', e.id)
+      }
+      const { data: upd, error } = await supabase.from('sacha_emails').update({ status: 'approuvé', approved_at: now, auto: false, updated_at: now }).in('id', ids).eq('status', 'à valider').select('id')
+      if (missing021(error)) return res.status(200).json({ error: MIGRATION_021 })
+      if (settings.paused_all || agent.status === 'paused') return res.status(200).json({ approved: (upd || []).length, scheduled: 0, message: 'Approuvé, mais Sacha est en pause : rien ne partira avant la reprise.' })
+      const r = await sacha.scheduleApproved(supabase, { settings, mode, onlyIds: ids })
+      await logActivity(supabase, { agent: 'sacha', kind: 'admin_action', summary: `Sacha : ${(upd || []).length} email(s) approuvé(s), ${r.scheduled} programmé(s)${settings.test_mode ? ' (mode test : vers Nordine)' : ''}` })
+      return res.status(200).json({ approved: (upd || []).length, ...r, message: r.scheduled ? `${r.scheduled} email(s) programmé(s) entre 8 h 30 et 11 h 30${settings.test_mode ? ' — mode test : ils partent vers votre adresse, pas vers les syndics' : ''}.` : `Approuvé : ${r.reason || 'partira au prochain créneau d\'envoi'}.` })
+    }
+    if (body.action === 'reject') {
+      const { data: e } = await supabase.from('sacha_emails').update({ status: 'rejeté', updated_at: now }).eq('id', body.id).eq('status', 'à valider').select('target_id, step').single()
+      if (e) await supabase.from('sacha_targets').update({ status: e.step === 1 ? 'exclu' : 'terminé', excluded_reason: e.step === 1 ? 'rejeté par Nordine' : null, updated_at: now }).eq('id', e.target_id)
+      return res.status(200).json({ ok: true })
+    }
+    if (body.action === 'rewrite') {
+      const { data: e } = await supabase.from('sacha_emails').select('*, sacha_targets(*)').eq('id', body.id).eq('status', 'à valider').single()
+      if (!e) return res.status(404).json({ error: 'brouillon introuvable' })
+      const run = await sacha.startRun(supabase, 'admin', 'admin')
+      let previous = null
+      if (e.step === 2) { const { data: f } = await supabase.from('sacha_emails').select('subject, body_text').eq('target_id', e.target_id).eq('step', 1).eq('status', 'envoyé').limit(1); previous = f?.[0] ? { objet: f[0].subject, texte: f[0].body_text } : null }
+      await supabase.from('sacha_emails').update({ status: 'rejeté', error: 'réécrit à la demande de Nordine', updated_at: now }).eq('id', e.id)
+      try {
+        const row = await sacha.draftFor(supabase, e.sacha_targets, { step: e.step, meter: run.meter, mode: 'validation', previous })
+        await run.finish({ rewrite: e.id })
+        return res.status(200).json({ ok: true, draft_check: row.draft_check })
+      } catch (x) { await supabase.from('sacha_emails').update({ status: 'à valider', error: null }).eq('id', e.id); await run.finish({ rewrite: e.id }, x.message); return res.status(500).json({ error: x.message }) }
+    }
+    if (body.action === 'replied') {
+      const { data: t } = await supabase.from('sacha_targets').select('*').eq('id', body.target_id).single()
+      if (!t) return res.status(404).json({ error: 'cible introuvable' })
+      const r = await sacha.handleReply(supabase, { email: t.email, subject: 'Réponse signalée par Nordine', snippet: body.note || '', target: t })
+      await logActivity(supabase, { agent: 'sacha', kind: 'reply_received', summary: `Sacha : ${t.name} a répondu — affaire créée dans le pipeline, relance annulée` })
+      return res.status(200).json({ ok: true, deal_id: r?.deal_id || null })
+    }
+    if (body.action === 'exclude') {
+      const { data: t } = await supabase.from('sacha_targets').select('id').eq('id', body.target_id).single()
+      if (!t) return res.status(404).json({ error: 'cible introuvable' })
+      await sacha.cancelForTarget(supabase, t.id, 'exclu par Nordine')
+      await supabase.from('sacha_targets').update({ status: 'exclu', excluded_reason: String(body.reason || 'exclu par Nordine').slice(0, 200), updated_at: now }).eq('id', t.id)
+      return res.status(200).json({ ok: true })
+    }
+    if (body.action === 'mode') {
+      const want = body.mode === 'auto' ? 'auto' : 'validation'
+      if (want === 'auto') {
+        const a = await sacha.autoUnlock(supabase)
+        if (!a.open) return res.status(400).json({ error: a.opens_at ? `Le mode automatique s'ouvre le ${new Date(a.opens_at).toLocaleDateString('fr-FR')} (14 jours après le premier envoi réel).` : 'Le mode automatique s\'ouvre 14 jours après le premier email réellement envoyé (hors mode test).' })
+      }
+      await sacha.setConfig(supabase, { mode: want })
+      await logActivity(supabase, { agent: 'sacha', kind: 'admin_action', summary: `Sacha passe en mode ${want === 'auto' ? 'automatique (25 emails par jour au plus, lundi → jeudi)' : 'validation'}` })
+      return res.status(200).json({ ok: true, mode: want })
+    }
+    if (body.action === 'dns') {
+      const { dnsCheck } = require('../../lib/sacha/deliverability')
+      const r = await dnsCheck()
+      await sacha.setConfig(supabase, { dns: r })
+      return res.status(200).json(r)
+    }
+    return res.status(400).json({ error: 'action inconnue' })
+  } catch (e) {
+    if (missing021(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_021 })
     return res.status(400).json({ error: e.message })
   }
 }
