@@ -169,6 +169,11 @@ async function handleBlogWriter(req, res) {
       // The weekly cron does nothing while Marco is paused; a click in the
       // dashboard may still ask for a topic (no Claude call, nothing published).
       if (paused && isCronCall(req)) return res.status(200).json({ message: 'Marco est en pause — aucun sujet proposé.' })
+      if (action === 'weekly' && workflow.autopublishOn()) {
+        // Publication hebdomadaire automatique active : elle remplace la proposition
+        // du lundi (un article par semaine au plus).
+        return res.status(200).json({ message: 'Publication hebdomadaire automatique active (MARCO_AUTOPUBLISH) : pas de proposition manuelle ce lundi.' })
+      }
       if (action === 'weekly') {
         // Plan SEO 3 mois: one new article + one improvement per week at most.
         const results = await workflow.proposeWeekly(supabase)
@@ -176,6 +181,22 @@ async function handleBlogWriter(req, res) {
       }
       const out = await workflow.proposeTopic(supabase, { kind: req.query.kind === 'nouvel' || req.query.kind === 'amelioration' ? req.query.kind : null })
       return res.status(200).json(out.skipped ? { message: out.message } : { success: true, draft: out.draft, message: `Sujet proposé : « ${out.draft.topic} » — à approuver dans l'onglet Blog.` })
+    }
+    if (action === 'weekly-prepare' || action === 'weekly-publish') {
+      // Publication hebdomadaire (lib/marco/weekly.js). Crons en UTC doublés pour
+      // tenir l'heure de Paris été comme hiver : le code ne fait rien avant
+      // dimanche 18 h / lundi 6 h (heure de Paris).
+      if (paused) return res.status(200).json({ message: 'Marco est en pause : pas de publication hebdomadaire.' })
+      const weekly = require('../../lib/marco/weekly')
+      const notifyMod = require('../../lib/marco/notify')
+      const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }))
+      const wantDay = action === 'weekly-prepare' ? 0 : 1, wantHour = action === 'weekly-prepare' ? 18 : 6
+      if (isCronCall(req) && (parisNow.getDay() !== wantDay || parisNow.getHours() < wantHour)) return res.status(200).json({ message: `Trop tôt (heure de Paris ${parisNow.getHours()} h) : passage suivant.` })
+      const marcoAgent = await getAgent(supabase, 'marco')
+      const out = action === 'weekly-prepare'
+        ? await weekly.prepareStep(supabase, { deadline: Date.now() + 280000, instructions: instructionsPromptBlock(marcoAgent), sendEmail: notifyMod.sendToNordine })
+        : await weekly.publishStep(supabase, { deadline: Date.now() + 280000, sendEmail: notifyMod.sendToNordine })
+      return res.status(200).json(out)
     }
     if (!['research', 'draft', 'recheck', 'autofix', 'autofix-sweep'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
     if (paused) {

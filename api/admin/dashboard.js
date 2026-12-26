@@ -1313,7 +1313,9 @@ async function handleMarco(req, res, supabase) {
     ])
     if (missingTable(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_016, drafts: [] })
     if (error) return res.status(500).json({ error: error.message })
-    return res.status(200).json({ drafts: data || [], marcoStatus: agent?.status || 'active', pausedAll: !!settings?.paused_all })
+    let weekly = null
+    try { weekly = await require('../../lib/marco/weekly').weeklyStatus(supabase) } catch (_) { weekly = null }
+    return res.status(200).json({ drafts: data || [], marcoStatus: agent?.status || 'active', pausedAll: !!settings?.paused_all, weekly })
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const body = req.body || {}

@@ -140,6 +140,14 @@
       ${body}</div>`
   }
 
+  // Statut de la publication hebdomadaire (lecture seule).
+  function weeklyPanel(w) {
+    if (!w) return ''
+    const last = w.last_published ? `« ${esc(w.last_published.title)} » le ${fmtDate(w.last_published.at)}${w.last_published.weekly ? ' (automatique)' : ''}` : 'aucun'
+    return `<div class="mw-note"><b>Publication hebdomadaire automatique : ${w.enabled ? 'active' : 'inactive (MARCO_AUTOPUBLISH n\'est pas à ON)'}</b> — préparation le dimanche à 18 h, publication le lundi à 6 h seulement si tous les contrôles passent, email à chaque fois.<br>
+      Sujets du plan : ${w.topics_done} traité(s) sur ${w.plan_total}, ${w.topics_remaining ?? '—'} restant(s)${w.next_topic ? ` · prochain : « ${esc(w.next_topic.topic)} »` : ''} · dernier article publié : ${last}</div>`
+  }
+
   function render(msg) {
     const open = state.drafts.filter(d => !['publie', 'rejete', 'depublie'].includes(d.status))
     const done = state.drafts.filter(d => ['publie', 'rejete', 'depublie'].includes(d.status))
@@ -149,6 +157,7 @@
         <button class="mw-btn" id="mw-propose" title="Marco choisit un sujet (sans appel IA, rien n'est publié)">＋ Proposer un sujet</button>
         <span class="mw-status" id="mw-status"></span></div>
       ${msg ? `<div class="mw-block">${esc(msg)}</div>` : ''}
+      ${weeklyPanel(state.weekly)}
       <div class="mw-note">Marco ne publie plus rien seul : chaque article passe par vos validations (sujet, réponses terrain, brouillon). Un brouillon bloqué est corrigé automatiquement par Marco (3 tentatives au plus, sans rien inventer) ; quand tous les contrôles passent, il est « Prêt à publier » et vous recevez un email. La publication reste refusée s'il reste une affirmation non étayée, un prix hors grille ou un sujet en doublon.
       ${paused ? '<br><b>Marco est en pause</b> : il ne rédige rien tant que vous n\'avez pas approuvé son premier sujet. L\'approbation du premier sujet le réactive.' : ''}
       ${state.pausedAll ? '<br><b>Pause générale active</b> : aucune étape IA ne tournera.' : ''}</div>
@@ -163,7 +172,14 @@
       state.drafts = r.drafts || []
       state.marcoStatus = r.marcoStatus
       state.pausedAll = r.pausedAll
+      state.weekly = r.weekly || null
       render(r.migrationMissing ? r.message : '')
+      // Lien de l'email (/admin/#blog/draft-<id>) : carte de l'article mise en évidence.
+      const m = location.hash.match(/^#blog\/draft-([\w-]+)/)
+      if (m) {
+        const c = root.querySelector(`.mw-card[data-id="${m[1]}"]`)
+        if (c) { const det = c.closest('details'); if (det) det.open = true; c.style.outline = '2px solid var(--red)'; c.scrollIntoView({ block: 'center' }) }
+      }
     }).catch(() => render('Erreur réseau'))
   }
 
@@ -226,7 +242,7 @@
   })
 
   // Lien de l'email (/admin/#blog) : ouvre directement l'onglet Blog.
-  if (location.hash === '#blog') {
+  if (/^#blog(\/|$)/.test(location.hash)) {
     const tabBtn = document.querySelector('[data-tab="blog"]')
     if (tabBtn) setTimeout(() => tabBtn.click(), 0)
   }
