@@ -1259,7 +1259,9 @@ async function handleAlice(req, res) {
     if (error) throw new Error(error.message || 'Resend error')
   }
   try {
-    const result = await runAlice({ supabase, dryRun, trigger: isCronCall(req) ? 'cron' : 'admin', sendDigest })
+    const { thresholdsOf } = require('../../lib/alice/size')
+    const thresholds = thresholdsOf((await getAgent(supabase, 'alice'))?.config)
+    const result = await runAlice({ supabase, dryRun, trigger: isCronCall(req) ? 'cron' : 'admin', sendDigest, thresholds })
     const { digest, ...summary } = result
     await logActivity(supabase, {
       agent: 'alice', kind: 'tender_watch',

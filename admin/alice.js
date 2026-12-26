@@ -8,7 +8,9 @@
   const STATUSES = ['Nouveau', 'À étudier', 'Dossier en cours', 'Répondu', 'Gagné', 'Perdu', 'Ignoré']
   const DECISIONS = ['À répondre', 'À étudier', 'Sous-traitance', 'Ignorer']
   const DECISION_BADGE = { 'À répondre': 'badge-new', 'À étudier': 'badge-warm', 'Sous-traitance': 'badge-mairie', 'Ignorer': 'badge-cold' }
-  const state = { view: 'tenders', filter: { decision: '', status: '', department: '', deadline_days: '' }, loaded: false }
+  const state = { view: 'tenders', filter: { decision: '', status: '', department: '', deadline_days: '', size: '' }, loaded: false }
+  const SIZE_BADGE = { cible: 'badge-new', gabarit: 'badge-warm', petit: 'badge-cold', limite: 'badge-cold', inconnu: 'badge-cold', hors_gabarit: 'badge-cold' }
+  const eur = (n) => `${Math.round(n).toLocaleString('fr-FR')} €`
 
   const css = document.createElement('style')
   css.textContent = `
@@ -38,6 +40,7 @@
         <button data-view="tenders" class="on">Appels d'offres</button>
         <button data-view="awards">Attributions & renouvellements</button>
         <button data-view="runs">Passages d'Alice</button>
+        <button data-view="size">Gabarit des marchés</button>
       </div>
       <button class="al-btn" id="al-run" title="Lance une veille maintenant, sans envoyer de récapitulatif">▶ Lancer une veille (sans email)</button>
       <span class="al-status" id="al-status"></span>
@@ -46,6 +49,8 @@
       <select id="al-f-decision"><option value="">Toutes décisions</option>${DECISIONS.map(d => `<option>${d}</option>`).join('')}</select>
       <select id="al-f-status"><option value="">Tous statuts</option>${STATUSES.map(s => `<option>${s}</option>`).join('')}</select>
       <input id="al-f-dep" placeholder="Département (ex. 66)" size="14">
+      <select id="al-f-size"><option value="">Dans le gabarit + non chiffrés</option><option value="cible">Cœur de cible seulement</option><option value="inconnu">Montant non indiqué</option><option value="hors">Hors gabarit</option><option value="all">Tous les montants</option></select>
+      <span class="al-status" id="al-size-counts"></span>
       <select id="al-f-deadline"><option value="">Toutes échéances</option><option value="10">Sous 10 jours</option><option value="30">Sous 30 jours</option><option value="60">Sous 60 jours</option></select>
     </div>
     <div id="al-list"><div class="empty-state"><span class="spinner"></span></div></div>`
@@ -65,6 +70,7 @@
       <div class="al-meta">
         ${t.decision ? `<span class="badge ${DECISION_BADGE[t.decision] || 'badge-cold'}">${esc(t.decision)}</span>` : '<span class="badge badge-cold">à noter</span>'}
         <span>${t.score != null ? `${t.score}/100` : '—'}</span>
+        ${t.size_class ? `<span class="badge ${SIZE_BADGE[t.size_class] || 'badge-cold'}" title="Montant estimé HT lu dans l'avis officiel">${esc(t.size_label || '')}</span>` : ''}
         <span>${esc(t.buyer || NP)}</span>
         <span>dép. ${esc((t.departments || []).join(', ') || NP)}</span>
         <span class="${urgent ? 'al-urgent' : ''}">Date limite : ${t.deadline ? `${fmtDate(t.deadline)} (${d} j)` : NP}</span>
@@ -74,7 +80,7 @@
       </div>
       ${a.resume ? `<p style="font-size:.84rem;margin:10px 0 0">${esc(a.resume)}</p>` : t.score_error ? `<p class="al-urgent" style="font-size:.8rem">Notation en échec : ${esc(t.score_error)}</p>` : ''}
       <div class="al-grid">
-        ${field('Lieu', a.lieu)}${field('Montant estimé', a.montant_estime)}${field('Lots', (a.lots || []).join(' · '))}
+        ${field('Lieu', a.lieu)}${field('Montant estimé HT (avis)', t.amount_label || 'montant non indiqué')}${field('Lots', (a.lots || []).join(' · '))}
         ${field('Certificats', a.certificats)}${field('Assurances', a.assurances)}${field('Références', a.references)}
         ${field('CA minimum', a.ca_minimum)}${field('Visite de site', a.visite_site)}${field('Point bloquant', a.point_bloquant)}
         ${field('Action recommandée', a.action_recommandee)}
@@ -85,6 +91,7 @@
         <span class="al-status" data-role="msg"></span>
       </div>
       <textarea class="al-notes" data-act="notes" placeholder="Notes privées (enregistrées en quittant le champ)">${esc(t.notes || '')}</textarea>
+      ${t.size_lots ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:.78rem">Montant lot par lot (${t.size_lots.length})</summary><div style="font-size:.78rem;margin-top:4px">${t.size_lots.map(l => `<div>${esc(l.name || l.id)} — ${esc(l.label)}</div>`).join('')}</div></details>` : ''}
       ${t.draft ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:.8rem">Brouillon du ${fmtDate(t.draft_at)}</summary><div class="al-draft">${esc(t.draft)}</div></details>` : ''}
     </div>`
   }
@@ -95,6 +102,8 @@
     API(`/api/admin/dashboard?${params}`).then(r => {
       if (r.error) { $('al-list').innerHTML = `<div class="empty-state">${esc(r.error)} — la migration 015 a-t-elle été exécutée ?</div>`; return }
       $('al-list').innerHTML = (r.data || []).length ? r.data.map(tenderCard).join('') : '<div class="empty-state">Aucun appel d\'offres pour ces filtres.</div>'
+      const c = r.size_counts || {}
+      $('al-size-counts').textContent = r.size_missing ? 'Montants : migration 022 non exécutée' : `cœur de cible ${c.cible || 0} · gabarit ${(c.gabarit || 0) + (c.petit || 0) + (c.limite || 0)} · non indiqué ${c.inconnu || 0} · hors gabarit ${c.hors_gabarit || 0}`
     })
   }
 
@@ -117,9 +126,26 @@
     })
   }
 
+  function loadSize() {
+    $('al-list').innerHTML = '<div class="empty-state"><span class="spinner"></span></div>'
+    API('/api/admin/dashboard?resource=tenders&view=size').then(r => {
+      if (r.error) { $('al-list').innerHTML = `<div class="empty-state">${esc(r.error)}</div>`; return }
+      const t = r.thresholds, d = r.defaults
+      const inp = (k, label) => `<label style="display:grid;gap:4px;font-size:.8rem">${label}<input type="number" min="1" step="1000" id="al-s-${k}" value="${t[k]}" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 9px"><span style="color:var(--muted);font-size:.72rem">défaut ${eur(d[k])}</span></label>`
+      $('al-list').innerHTML = `<div class="al-card"><h3>Gabarit des marchés (montant estimé HT, lot par lot)</h3>
+        <p style="font-size:.8rem;color:var(--muted)">Alice lit le montant estimé HT publié dans l'avis officiel, lot par lot. Un avis est jugé sur son meilleur lot (vous pouvez répondre à un seul lot). Accord-cadre avec seulement un maximum : volume annuel = maximum ÷ durée officielle. Montant absent : jamais deviné, l'avis reste avec « montant non indiqué », classé après les montants connus. Au-delà du seuil d'exclusion : absent du récapitulatif, visible avec le filtre « Hors gabarit ».</p>
+        <div class="al-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">${inp('min', 'Minimum par lot')}${inp('target_min', 'Cœur de cible : de')}${inp('target_max', 'Cœur de cible : à')}${inp('max', 'Maximum par lot')}${inp('exclude', 'Exclure au-delà de')}</div>
+        <div class="al-bar"><button class="al-btn" id="al-s-save">Enregistrer</button><button class="al-btn" id="al-s-reset">Revenir aux valeurs par défaut</button><span class="al-status" id="al-s-msg"></span></div></div>`
+      const save = (body) => API('/api/admin/dashboard?resource=tenders&action=size', { method: 'POST', body: JSON.stringify(body) }).then(x => { $('al-s-msg').textContent = x.error || 'Enregistré : appliqué dès le prochain récapitulatif et dans la liste.'; if (!x.error && body.reset) loadSize() })
+      $('al-s-save').onclick = () => save(Object.fromEntries(['min', 'target_min', 'target_max', 'max', 'exclude'].map(k => [k, Number($(`al-s-${k}`).value)])))
+      $('al-s-reset').onclick = () => save({ reset: true })
+    })
+  }
+
   function load() {
     $('al-filters').style.display = state.view === 'tenders' ? '' : 'none'
     if (state.view === 'tenders') loadTenders()
+    else if (state.view === 'size') loadSize()
     else if (state.view === 'awards') loadAwards()
     else loadRuns()
   }
@@ -131,7 +157,7 @@
     load()
   })
   const bindFilter = (id, key) => $(id).addEventListener('change', (e) => { state.filter[key] = e.target.value.trim(); loadTenders() })
-  bindFilter('al-f-decision', 'decision'); bindFilter('al-f-status', 'status'); bindFilter('al-f-dep', 'department'); bindFilter('al-f-deadline', 'deadline_days')
+  bindFilter('al-f-decision', 'decision'); bindFilter('al-f-status', 'status'); bindFilter('al-f-dep', 'department'); bindFilter('al-f-deadline', 'deadline_days'); bindFilter('al-f-size', 'size')
 
   $('al-run').addEventListener('click', () => {
     $('al-run').disabled = true

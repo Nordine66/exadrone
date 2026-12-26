@@ -1219,16 +1219,52 @@ async function handleTenders(req, res, supabase) {
     if (error) return res.status(500).json({ error: error.message })
     return res.status(200).json({ data })
   }
+  // Taille des marchés (lib/alice/size.js) : seuils dans agents.config.size d'Alice.
+  const aliceSize = require('../../lib/alice/size')
+  const aliceAgent = async () => (await supabase.from('agents').select('config').eq('slug', 'alice').single()).data
+  if (req.method === 'GET' && view === 'size') {
+    const a = await aliceAgent()
+    return res.status(200).json({ thresholds: aliceSize.thresholdsOf(a?.config), defaults: aliceSize.DEFAULT_SIZE })
+  }
+  if (req.method === 'POST' && action === 'size') {
+    let t
+    try { t = req.body?.reset ? { ...aliceSize.DEFAULT_SIZE } : aliceSize.validateThresholds(req.body || {}) } catch (e) { return res.status(400).json({ error: e.message }) }
+    const a = await aliceAgent()
+    const { error } = await supabase.from('agents').update({ config: { ...(a?.config || {}), size: t } }).eq('slug', 'alice')
+    if (error) return res.status(500).json({ error: error.message })
+    await logActivity(supabase, { agent: 'alice', kind: 'admin_action', summary: `Alice : gabarit des marchés réglé (${aliceSize.fmtEur(t.min)} – ${aliceSize.fmtEur(t.max)} par lot, cœur ${aliceSize.fmtEur(t.target_min)} – ${aliceSize.fmtEur(t.target_max)}, exclusion au-delà de ${aliceSize.fmtEur(t.exclude)})` })
+    return res.status(200).json({ ok: true, thresholds: t })
+  }
   if (req.method === 'GET') {
-    let q = supabase.from('tenders').select('id, idweb, objet, buyer, departments, deadline, url, score, decision, analysis, status, notes, draft, draft_at, correction_ids, corrected_at, cancelled, scored_at, score_error, published_on, keywords')
+    const COLS = 'id, idweb, objet, buyer, departments, deadline, url, score, decision, analysis, status, notes, draft, draft_at, correction_ids, corrected_at, cancelled, scored_at, score_error, published_on, keywords'
+    let q = supabase.from('tenders').select(`${COLS}, size_raw`)
     const { decision, status, department, deadline_days } = req.query
     if (decision && TENDER_DECISIONS.includes(decision)) q = q.eq('decision', decision)
     if (status && TENDER_STATUSES.includes(status)) q = q.eq('status', status)
     if (department && /^[0-9AB]{2,3}$/i.test(department)) q = q.contains('departments', [department.toUpperCase()])
     if (deadline_days && Number(deadline_days) > 0) q = q.gte('deadline', new Date().toISOString()).lte('deadline', new Date(Date.now() + Number(deadline_days) * 86400000).toISOString())
-    const { data, error } = await q.order('score', { ascending: false, nullsFirst: false }).order('deadline', { ascending: true }).limit(300)
+    let { data, error } = await q.order('score', { ascending: false, nullsFirst: false }).order('deadline', { ascending: true }).limit(300)
+    let sizeMissing = false
+    if (error && /size_raw/.test(error.message || '')) {
+      // Migration 022 pas encore exécutée : liste sans montants.
+      sizeMissing = true
+      let q2 = supabase.from('tenders').select(COLS)
+      if (decision && TENDER_DECISIONS.includes(decision)) q2 = q2.eq('decision', decision)
+      if (status && TENDER_STATUSES.includes(status)) q2 = q2.eq('status', status)
+      if (department && /^[0-9AB]{2,3}$/i.test(department)) q2 = q2.contains('departments', [department.toUpperCase()])
+      if (deadline_days && Number(deadline_days) > 0) q2 = q2.gte('deadline', new Date().toISOString()).lte('deadline', new Date(Date.now() + Number(deadline_days) * 86400000).toISOString())
+      ;({ data, error } = await q2.order('score', { ascending: false, nullsFirst: false }).order('deadline', { ascending: true }).limit(300))
+    }
     if (error) return res.status(500).json({ error: error.message })
-    return res.status(200).json({ data, statuses: TENDER_STATUSES, decisions: TENDER_DECISIONS })
+    const thresholds = aliceSize.thresholdsOf((await aliceAgent())?.config)
+    const { sizeOf } = require('../../lib/alice')
+    const rows = (data || []).map(({ size_raw, ...t }) => { const z = sizeOf({ size_raw }, thresholds); return { ...t, size_class: z.size_class, size_label: aliceSize.CLASS_LABEL[z.size_class], amount_ht: z.amount_ht, amount_label: z.amount_label, size_rank: z.rank, size_lots: z.lots && z.lots.length > 1 ? z.lots : null } })
+    const counts = rows.reduce((c, t) => { c[t.size_class] = (c[t.size_class] || 0) + 1; return c }, {})
+    // Par défaut : tout sauf « Hors gabarit » ; size=hors pour les voir, size=inconnu, size=all.
+    const wanted = req.query.size
+    const filtered = wanted === 'all' ? rows : wanted === 'hors' ? rows.filter(t => t.size_class === 'hors_gabarit') : wanted === 'inconnu' ? rows.filter(t => t.size_class === 'inconnu') : wanted === 'cible' ? rows.filter(t => t.size_class === 'cible') : rows.filter(t => t.size_class !== 'hors_gabarit')
+    filtered.sort((a, b) => (a.size_rank - b.size_rank) || ((b.score ?? -1) - (a.score ?? -1)))
+    return res.status(200).json({ data: filtered, size_counts: counts, thresholds, size_missing: sizeMissing, statuses: TENDER_STATUSES, decisions: TENDER_DECISIONS })
   }
   if (req.method === 'PATCH') {
     if (!id) return res.status(400).json({ error: 'id requis' })
