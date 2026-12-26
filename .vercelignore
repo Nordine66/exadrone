@@ -11,3 +11,6 @@ scripts/
 # Données Search Console et rapports internes (jamais publiés)
 seo-data/
 rapports-internes/
+
+# Images de référence privées (jamais publiées)
+.private-refs/
