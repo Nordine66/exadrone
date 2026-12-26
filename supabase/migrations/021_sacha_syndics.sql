@@ -41,6 +41,11 @@ create table if not exists sacha_targets (
   email_status     text check (email_status is null or email_status in ('vérifié','à vérifier','non trouvé')),
   email_why        text,
   contact_checked_at timestamptz,
+  phone            text,                              -- standard publié sur leur site (fixe seulement, jamais un mobile)
+  phone_source_url text,
+  phone_seen_at    timestamptz,
+  phone_why        text,
+  call_pushed_at   timestamptz,                       -- envoyé dans le pipeline de Margaux avec l'action « Appeler »
   status           text not null default 'nouveau' check (status in (
                      'nouveau','à contacter','sans email','brouillon','envoyé','relancé','terminé',
                      'répondu','désinscrit','rebond','plainte','exclu')),

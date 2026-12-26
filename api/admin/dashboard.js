@@ -1525,15 +1525,17 @@ async function handleSacha(req, res, supabase) {
       const [{ data: drafts, error }, { data: emails }, { data: targets }, agent, auto, rates, settings, { data: runs }] = await Promise.all([
         supabase.from('sacha_emails').select('*, sacha_targets(id, name, office_commune, department, zone, copros, lots, score, network, website, email, email_status, email_why, email_source_url, facts, status)').eq('status', 'à valider').order('step', { ascending: false }).order('created_at', { ascending: true }).limit(60),
         supabase.from('sacha_emails').select('id, target_id, step, to_email, subject, status, scheduled_for, sent_at, redirected, last_event, error, auto, edited, sacha_targets(name, office_commune)').neq('status', 'à valider').order('updated_at', { ascending: false }).limit(150),
-        supabase.from('sacha_targets').select('id, name, kind, office_commune, department, zone, copros, lots, network, score, score_detail, website, email, email_status, email_why, email_source_url, status, excluded_reason, first_sent_at, followup_sent_at, replied_at, deal_id, facts, updated_at').order('score', { ascending: false, nullsFirst: false }).limit(400),
+        supabase.from('sacha_targets').select('id, name, kind, office_commune, department, zone, copros, lots, by_department, nearest_base, network, score, score_detail, website, email, email_status, email_why, email_source_url, phone, phone_source_url, phone_seen_at, phone_why, call_pushed_at, status, excluded_reason, first_sent_at, followup_sent_at, replied_at, deal_id, facts, updated_at').order('network', { ascending: true, nullsFirst: true }).order('score', { ascending: false, nullsFirst: false }).limit(400),
         sacha.agentRow(supabase), sacha.autoUnlock(supabase), sacha.rates(supabase), getSettings(supabase),
         supabase.from('sacha_runs').select('cost_eur, started_at').gte('started_at', `${new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' }).slice(0, 7)}-01T00:00:00+01:00`).limit(5000)
       ])
       if (missing021(error)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_021 })
       if (error) return res.status(500).json({ error: error.message })
       const counts = {}; (targets || []).forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1 })
+      const { callScript, SCRIPT_SOURCES } = require('../../lib/sacha/call')
+      const toCall = (targets || []).filter(t => t.status === 'sans email' && t.phone).map(t => ({ id: t.id, name: t.name, office_commune: t.office_commune, department: t.department, copros: t.copros, network: t.network, score: t.score, phone: t.phone, phone_source_url: t.phone_source_url, phone_seen_at: t.phone_seen_at, phone_why: t.phone_why, website: t.website, call_pushed_at: t.call_pushed_at, deal_id: t.deal_id, script: callScript(t) }))
       return res.status(200).json({
-        drafts: drafts || [], emails: emails || [], targets: targets || [], counts,
+        drafts: drafts || [], emails: emails || [], targets: targets || [], counts, to_call: toCall, script_sources: SCRIPT_SOURCES,
         agent: { status: agent.status, mode: agent.config.mode, stopped_reason: agent.config.stopped_reason || null, dns: agent.config.dns || null },
         auto, rates, test_mode: !!settings.test_mode, paused_all: !!settings.paused_all,
         budget: { spent_eur: (runs || []).reduce((x, r) => x + Number(r.cost_eur || 0), 0), cap_eur: monthlyBudgetEur() },
@@ -1588,6 +1590,19 @@ async function handleSacha(req, res, supabase) {
       const r = await sacha.handleReply(supabase, { email: t.email, subject: 'Réponse signalée par Nordine', snippet: body.note || '', target: t })
       await logActivity(supabase, { agent: 'sacha', kind: 'reply_received', summary: `Sacha : ${t.name} a répondu — affaire créée dans le pipeline, relance annulée` })
       return res.status(200).json({ ok: true, deal_id: r?.deal_id || null })
+    }
+    if (body.action === 'call_to_pipeline') {
+      const { data: t } = await supabase.from('sacha_targets').select('*').eq('id', body.target_id).single()
+      if (!t) return res.status(404).json({ error: 'cible introuvable' })
+      if (!t.phone) return res.status(400).json({ error: 'aucun standard publié pour ce syndic' })
+      if (t.deal_id) return res.status(200).json({ ok: true, deal_id: t.deal_id, already: true })
+      const { callDeal } = require('../../lib/sacha/call')
+      const { data: ins, error } = await supabase.from('deals').upsert(callDeal(t), { onConflict: 'source,source_id', ignoreDuplicates: true }).select('id')
+      if (error) return res.status(500).json({ error: error.message })
+      const dealId = ins?.[0]?.id || (await supabase.from('deals').select('id').eq('source', 'sacha').eq('source_id', t.id).limit(1)).data?.[0]?.id || null
+      await supabase.from('sacha_targets').update({ deal_id: dealId, call_pushed_at: now, updated_at: now }).eq('id', t.id)
+      await logActivity(supabase, { agent: 'sacha', kind: 'admin_action', summary: `Sacha : ${t.name} ajouté au pipeline, action suivante « Appeler » (${t.phone})` })
+      return res.status(200).json({ ok: true, deal_id: dealId })
     }
     if (body.action === 'exclude') {
       const { data: t } = await supabase.from('sacha_targets').select('id').eq('id', body.target_id).single()

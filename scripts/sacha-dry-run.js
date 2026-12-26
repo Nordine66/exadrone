@@ -30,7 +30,7 @@ const log = (s) => process.stderr.write(`  · ${s}\n`)
   const idf = await discoverZone('idf', { want: nIdf, log })
   const po = await discoverZone('po', { want: nSud, log })
   const occ = await discoverZone('occitanie', { want: Math.ceil(nSud / 2), log })
-  const sud = [...po.targets, ...occ.targets].sort((a, b) => b.score - a.score).slice(0, nSud)
+  const sud = [...po.targets, ...occ.targets].sort((a, b) => ((a.network ? 1 : 0) - (b.network ? 1 : 0)) || (b.score - a.score)).slice(0, nSud)
   const all = [...idf.targets.slice(0, nIdf), ...sud]
   const excluded = [...idf.excluded, ...po.excluded, ...occ.excluded]
   console.log(`══ Sources : ${RNIC.label}, fichier T3 2025 (${RNIC.dataset}) + API Recherche d'entreprises (SIRENE) — lus en ${Math.round((Date.now() - t0) / 1000)} s ══`)

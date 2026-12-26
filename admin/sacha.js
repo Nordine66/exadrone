@@ -47,6 +47,7 @@
     <div class="sa-bar">
       <button class="sa-btn on" data-v="valider">À valider</button>
       <button class="sa-btn" data-v="envois">Envois</button>
+      <button class="sa-btn" data-v="appeler">À appeler</button>
       <button class="sa-btn" data-v="cibles">Cibles</button>
       <button class="sa-btn" data-v="reglages">Mode et délivrabilité</button>
       <span class="sa-status" id="sa-summary"></span>
@@ -74,9 +75,10 @@
     const d = state.data; if (!d) return
     $('sa-banners').innerHTML = banners(d)
     const c = d.counts
-    $('sa-summary').textContent = `Mode ${d.agent.mode === 'auto' ? 'automatique' : 'validation'} · ${d.drafts.length} à valider · ${c['à contacter'] || 0} prêtes · ${(c['envoyé'] || 0) + (c['relancé'] || 0) + (c['terminé'] || 0)} contactées · ${c['répondu'] || 0} réponse(s) · budget ${d.budget.spent_eur.toFixed(2)} / ${d.budget.cap_eur} €`
+    $('sa-summary').textContent = `Mode ${d.agent.mode === 'auto' ? 'automatique' : 'validation'} · ${d.drafts.length} à valider · ${c['à contacter'] || 0} prêtes · ${(c['envoyé'] || 0) + (c['relancé'] || 0) + (c['terminé'] || 0)} contactées · ${c['répondu'] || 0} réponse(s) · ${(d.to_call || []).filter(t => !t.deal_id).length} à appeler · budget ${d.budget.spent_eur.toFixed(2)} / ${d.budget.cap_eur} €`
     if (state.view === 'valider') return renderDrafts(d)
     if (state.view === 'envois') return renderEmails(d)
+    if (state.view === 'appeler') return renderCalls(d)
     if (state.view === 'cibles') return renderTargets(d)
     return renderSettings(d)
   }
@@ -126,6 +128,18 @@
       <td>${['envoyé', 'programmé'].includes(e.status) && !e.redirected ? `<button class="sa-btn" data-replied="${e.target_id}" title="Le syndic vous a répondu : la relance est annulée et l'affaire entre dans le pipeline de Margaux">A répondu</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>
       <p class="sa-status">Les réponses arrivent dans votre boîte (contact@ → ImprovMX). Cliquez « A répondu » : la relance est annulée et l'affaire est créée dans l'onglet Pipeline (source « Sacha »).</p>`
     $('sa-body').querySelectorAll('[data-replied]').forEach(b => { b.onclick = () => { b.disabled = true; post({ action: 'replied', target_id: b.dataset.replied }).then(r => { b.textContent = r.error || 'Affaire créée ✓'; setTimeout(load, 800) }) } })
+  }
+
+  function renderCalls(d) {
+    const list = d.to_call || []
+    if (!list.length) { $('sa-body').innerHTML = '<div class="empty-state">Aucun syndic à appeler pour l\'instant : la liste se remplit avec les syndics sans adresse générique publiée mais dont le site affiche un standard (numéro fixe).</div>'; return }
+    $('sa-body').innerHTML = `<p class="sa-status">Syndics sans adresse email générique, avec un standard publié sur leur propre site (jamais un mobile, jamais de formulaire de contact). Indépendants d'abord. ${esc(d.script_sources || '')}</p>` + list.map(t => `<div class="sa-card">
+      <h3>${esc(t.name)} <span class="sa-status">score ${t.score ?? '—'}${t.network ? ' · réseau ' + esc(t.network) : ' · indépendant'}</span></h3>
+      <div class="sa-meta"><span>${esc(t.office_commune || '—')} (${esc(t.department || '—')})</span><span>${t.copros ?? '—'} copropriété(s)</span><span>☎ <a href="tel:${esc(String(t.phone).replace(/\s/g, ''))}"><strong>${esc(t.phone)}</strong></a> — <a href="${esc(t.phone_source_url)}" target="_blank" rel="noopener">source</a>, ${day(t.phone_seen_at)}${/vérifier/.test(t.phone_why || '') ? ' · <span class="sa-warn">site à vérifier</span>' : ''}</span></div>
+      <div style="white-space:pre-wrap;font-size:.84rem;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px">${esc(t.script)}</div>
+      <div class="sa-bar" style="margin-top:8px">${t.deal_id ? '<span class="sa-ok">Dans le pipeline de Margaux (action « Appeler »)</span>' : `<button class="sa-btn primary" data-call="${t.id}">→ Pipeline Margaux : « Appeler »</button>`}<span class="sa-status sa-msg"></span></div>
+    </div>`).join('')
+    $('sa-body').querySelectorAll('[data-call]').forEach(b => { b.onclick = () => { b.disabled = true; post({ action: 'call_to_pipeline', target_id: b.dataset.call }).then(r => { b.textContent = r.error || 'Ajouté au pipeline ✓'; if (!r.error) setTimeout(load, 700) }) } })
   }
 
   function renderTargets(d) {
