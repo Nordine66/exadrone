@@ -5,6 +5,7 @@ const { instructionsPromptBlock } = require('../../lib/agent-memory')
 const { logActivity } = require('../../lib/activity')
 const pricing = require('../../lib/pricing')
 const { callClaude } = require('../../lib/claude')
+const { QUALIFICATIONS_FACT } = require('../../lib/marco/company-facts')
 
 // Shown when the AI can't answer: the visitor always gets a human way out.
 const FALLBACK_REPLY = "Je rencontre un petit souci technique et ne peux pas vous répondre tout de suite. Appelez-nous au 06 71 31 27 06 ou laissez votre email ou votre téléphone ici : nous vous recontactons très vite."
@@ -120,6 +121,8 @@ ${PRICE_DETAIL_RULE}
 Clients : collectivités locales, entreprises BTP, syndics de copropriété, sociétés de rénovation façade, bailleurs sociaux.
 
 Avantages drone vs échafaudage/nacelle : sécurité maximale (zéro risque de chute), intervention rapide, accès à toutes les hauteurs, coût réduit.
+
+Qualifications et sécurité (fait confirmé par Nordine) : ${QUALIFICATIONS_FACT} Mentionne-le quand le visiteur pose une question sur les qualifications, les certificats, la sécurité ou la réglementation ; n'ajoute aucune autre certification.
 
 Posture commerciale — orientée solution, jamais de refus :
 - Ne dis jamais "je ne peux pas t'aider" ni "je suis désolée" face à une demande — relie-la toujours à un service Exadrone et propose une suite concrète
