@@ -263,7 +263,8 @@
     ['leads', 'Nouveaux leads', 'n'], ['lead_to_quote_pct', 'Lead → devis', '%'], ['quotes_sent', 'Devis envoyés', 'n'],
     ['quote_to_signed_pct', 'Devis → signé', '%'], ['signed', 'Signés', 'n'], ['signed_amount_ht', 'Montant signé HT', '€'],
     ['avg_deal_ht', 'Panier moyen HT', '€'], ['avg_first_reply_hours', '1re réponse (h)', 'h'], ['avg_quote_to_sign_days', 'Devis → signature (j)', 'j'],
-    ['cost_eur', 'Coût', '€'], ['cost_per_lead_eur', 'Coût / lead', '€'], ['cost_per_signed_eur', 'Coût / signé', '€']
+    ['cost_eur', 'Coût', '€'], ['cost_per_lead_eur', 'Coût / lead', '€'], ['cost_per_signed_eur', 'Coût / signé', '€'],
+    ['emails_sent', 'Emails envoyés', 'n'], ['reply_rate_pct', 'Taux de réponse', '%']
   ]
   const fmtV = (v, u) => v == null ? '—' : u === '€' ? eur(v) : u === '%' ? `${String(v).replace('.', ',')} %` : String(v).replace('.', ',')
   const LOWER_IS_BETTER = new Set(['avg_first_reply_hours', 'avg_quote_to_sign_days', 'cost_eur', 'cost_per_lead_eur', 'cost_per_signed_eur'])

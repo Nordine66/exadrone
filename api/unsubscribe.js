@@ -10,7 +10,9 @@ h1{font-size:1.2rem;margin:0 0 12px}p{color:#8b949e;font-size:.9rem;line-height:
 }
 
 module.exports = async (req, res) => {
-  if (req.method !== 'GET') return res.status(405).send('Method not allowed')
+  // POST = « désinscription en un clic » (RFC 8058) déclenchée par la messagerie
+  // via l'en-tête List-Unsubscribe-Post des emails de prospection : même lien, même jeton.
+  if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).send('Method not allowed')
 
   const { email, token } = req.query || {}
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -24,6 +26,12 @@ module.exports = async (req, res) => {
 
   await supabase.from('unsubscribes').upsert({ email: normalizedEmail }, { onConflict: 'email' })
   await supabase.from('prospects').update({ status: 'unsubscribed' }).eq('email', normalizedEmail)
+  // Agents de prospection et de suivi client : cible désinscrite, emails programmés annulés
+  // (sans effet si l'agent n'est pas installé ou si sa migration n'est pas faite).
+  for (const slug of ['sacha', 'paul', 'rose']) {
+    try { const m = require(`../lib/${slug}`); if (m.handleUnsubscribe) await m.handleUnsubscribe(supabase, normalizedEmail) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(`${slug} unsubscribe:`, e.message) }
+  }
+  if (req.method === 'POST') return res.status(200).send('OK')
 
   return res.status(200).send(page('Désinscription confirmée', `L'adresse ${normalizedEmail} ne recevra plus aucun email de notre part. Cette préférence est permanente.`))
 }

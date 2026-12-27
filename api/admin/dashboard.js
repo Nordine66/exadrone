@@ -39,6 +39,7 @@ module.exports = async (req, res) => {
     case 'seo': return handleSeo(req, res, supabase)
     case 'margaux': return handleMargaux(req, res, supabase)
     case 'max': return handleMax(req, res, supabase)
+    case 'paul': case 'rose': return handleAgentAdmin(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -1693,4 +1694,16 @@ async function handleMax(req, res, supabase) {
     }
   }
   return res.status(405).json({ error: 'Method not allowed' })
+}
+
+// ── Paul (partenaires) et Rose (clients existants) : onglets « Paul » et « Rose » ──
+// Chaque agent a son module lib/<agent>/admin.js : handle(req, res, supabase).
+async function handleAgentAdmin(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  let mod
+  try { mod = require(`../../lib/${req.query.resource}/admin`) } catch (e) { return res.status(200).json({ migrationMissing: true, message: `${req.query.resource} n'est pas encore installé sur ce déploiement.` }) }
+  try { return await mod.handle(req, res, supabase) } catch (e) {
+    if (mod.isMigrationError?.(e)) return res.status(200).json({ migrationMissing: true, message: mod.migrationMessage })
+    return res.status(400).json({ error: e.message })
+  }
 }

@@ -35,6 +35,15 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'Invalid signature' })
   }
 
+  // Paul / Rose : rebonds et plaintes de leurs emails (événements à cocher sur ce même webhook dans Resend).
+  if (event.type === 'email.bounced' || event.type === 'email.complained') {
+    const type = event.type === 'email.bounced' ? 'bounced' : 'complained'
+    const out = {}
+    for (const slug of ['paul', 'rose']) {
+      try { const m = require(`../../lib/${slug}`); if (m.handleEmailEvent) out[slug] = !!(await m.handleEmailEvent(getSupabase(), { resendId: event.data?.email_id, type, notify: m.nordineNotifier?.() || null })) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(`${slug} event:`, e.message) }
+    }
+    return res.status(200).json({ received: true, ...out })
+  }
   if (event.type !== 'email.received') return res.status(200).json({ ignored: true })
 
   const data = event.data || {}
@@ -59,6 +68,12 @@ module.exports = async (req, res) => {
     await supabase.from('prospects').update({ status: 'replied' }).eq('id', prospect.id)
   }
 
+  // Paul : une réponse d'un partenaire contacté arrête tout et crée l'affaire « Partenaire » dans le pipeline.
+  let paulTarget = null
+  if (!prospect) {
+    try { paulTarget = await require('../../lib/paul').handleReply(supabase, { email: fromEmail, subject, snippet: bodyText.slice(0, 500) }) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('Paul reply:', e.message) }
+  }
+
   await supabase.from('email_replies').insert({
     prospect_id: prospect?.id || null,
     from_email: fromEmail,
@@ -68,8 +83,8 @@ module.exports = async (req, res) => {
   })
 
   await logActivity(supabase, {
-    agent: prospect ? 'chloe' : null, kind: 'reply_received',
-    summary: `Réponse reçue de ${fromEmail}${prospect ? ' (prospect — relances de Hugo arrêtées)' : ''} : « ${subject} » — ${bodyText.slice(0, 160).replace(/\s+/g, ' ')}`,
+    agent: prospect ? 'chloe' : paulTarget ? 'paul' : null, kind: paulTarget ? 'paul_reply' : 'reply_received',
+    summary: `Réponse reçue de ${fromEmail}${prospect ? ' (prospect — relances de Hugo arrêtées)' : paulTarget ? ` (partenaire contacté par Paul : ${paulTarget.name} — relance annulée, affaire « Partenaire » créée dans le pipeline)` : ''} : « ${subject} » — ${bodyText.slice(0, 160).replace(/\s+/g, ' ')}`,
     meta: { from: fromEmail, to: toEmail }
   })
 

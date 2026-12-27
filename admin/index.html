@@ -86,6 +86,7 @@
     .sidebar-brand-text span{display:block;font-family:var(--font-mono);font-weight:400;font-size:.62rem;color:var(--muted2);letter-spacing:.08em;margin-top:2px;text-transform:uppercase}
     .sidebar-section-label{padding:0 12px;margin:4px 0 8px;font-family:var(--font-mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted2)}
     .sidebar-nav{display:flex;flex-direction:column;gap:2px}
+    .nav-item[hidden]{display:none}
     .nav-item{display:flex;align-items:center;gap:11px;width:100%;padding:10px 12px;border-radius:10px;border:1px solid transparent;background:none;color:var(--muted);font-family:var(--font-body);font-size:.86rem;font-weight:500;cursor:pointer;transition:background .15s,color .15s,border-color .15s;text-align:left}
     .nav-item svg{width:17px;height:17px;flex-shrink:0;opacity:.75;transition:opacity .15s}
     .nav-item:hover{background:var(--surface2);color:var(--text)}
@@ -422,6 +423,14 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
           KPI
         </button>
+        <button class="tab nav-item" data-tab="paul" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>
+          Paul - Partenaires
+        </button>
+        <button class="tab nav-item" data-tab="rose" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          Rose - Clients et avis
+        </button>
         <button class="tab nav-item" data-tab="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
           Vue d'ensemble
@@ -532,6 +541,9 @@
         <!-- PIPELINE + KPI TABS — built by admin/margaux.js -->
         <div class="tab-content" id="tab-pipeline"></div>
         <div class="tab-content" id="tab-kpi"></div>
+        <!-- PAUL + ROSE TABS — built by admin/paul.js and admin/rose.js -->
+        <div class="tab-content" id="tab-paul"></div>
+        <div class="tab-content" id="tab-rose"></div>
 
         <!-- ALICE TAB — built by admin/alice.js -->
         <div class="tab-content" id="tab-alice"></div>
@@ -938,6 +950,8 @@ const TAB_META = {
   alice: { title: "Alice - Appels d'offres", subtitle: 'Veille BOAMP notée chaque matin — Alice ne contacte jamais un acheteur' },
   pipeline: { title: 'Pipeline', subtitle: 'Toutes les affaires, de la demande à la signature — Margaux prépare, vous envoyez' },
   kpi: { title: 'KPI', subtitle: 'Leads, devis, signatures et coûts par canal — chiffres réels uniquement' },
+  paul: { title: 'Paul - Partenaires', subtitle: 'Installateurs solaires, couvreurs, façadiers, nettoyage, maintenance : ceux qui ont déjà les clients' },
+  rose: { title: 'Rose - Clients et avis', subtitle: 'Avis Google et entretien pour vos clients — rien ne part sans votre validation' },
   toitures: { title: 'Prospection toitures', subtitle: "Repérez les grands toits sales d'une zone et à qui ils appartiennent" },
   overview: { title: "Vue d'ensemble", subtitle: 'Activité commerciale récente' },
   leads: { title: 'Leads', subtitle: 'Toutes les demandes de devis reçues sur le site' },
@@ -978,6 +992,8 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'alice' && window.Alice) window.Alice.open()
     if (name === 'pipeline' && window.MargauxTabs) window.MargauxTabs.openPipeline()
     if (name === 'kpi' && window.MargauxTabs) window.MargauxTabs.openKpi()
+    if (name === 'paul' && window.PaulTab) window.PaulTab.open()
+    if (name === 'rose' && window.RoseTab) window.RoseTab.open()
     if (name === 'seo' && window.SeoTab) window.SeoTab.open()
     if (name === 'blog' && window.MarcoWorkflow) window.MarcoWorkflow.load()
   })
@@ -1052,7 +1068,9 @@ const AGENT_GRADIENTS = {
   oscar: 'linear-gradient(135deg,#0d9488,#22d3ee)',
   alice: 'linear-gradient(135deg,#65a30d,#a3e635)',
   sacha: 'linear-gradient(135deg,#c026d3,#e879f9)',
-  max: 'linear-gradient(135deg,#1e3a8a,#d4a017)'
+  max: 'linear-gradient(135deg,#1e3a8a,#d4a017)',
+  paul: 'linear-gradient(135deg,#b45309,#facc15)',
+  rose: 'linear-gradient(135deg,#be123c,#fda4af)'
 }
 const AGENT_ICONS = {
   victoria: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
@@ -1061,7 +1079,9 @@ const AGENT_ICONS = {
   hugo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>',
   // Avatar provisoire de Margaux (en attendant une vraie illustration)
   margaux: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>',
-  max: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l5 4 5-7 5 7 5-4-2 12H4Z"/></svg>'
+  max: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l5 4 5-7 5 7 5-4-2 12H4Z"/></svg>',
+  paul: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>',
+  rose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
 }
 // Agents that have a dashboard chat (api/agents/console-chat.js VALID_SLUGS).
 const CHAT_AGENTS = ['victoria', 'marco', 'chloe', 'hugo']
@@ -1070,7 +1090,7 @@ let agentHealthBySlug = {}
 let globalSettings = { paused_all: false, test_mode: true }
 
 // ── État des agents ─────────────────────────────────────────────────────────
-const HEALTH_LABELS = { victoria: 'Victoria', marco: 'Marco', chloe: 'Chloé', hugo: 'Hugo', alice: 'Alice', margaux: 'Margaux', oscar: 'Oscar', sacha: 'Sacha', max: 'Max', console: 'Console admin', devis: 'Devis IA', toitures: 'Toitures' }
+const HEALTH_LABELS = { victoria: 'Victoria', marco: 'Marco', chloe: 'Chloé', hugo: 'Hugo', alice: 'Alice', margaux: 'Margaux', oscar: 'Oscar', sacha: 'Sacha', max: 'Max', paul: 'Paul', rose: 'Rose', console: 'Console admin', devis: 'Devis IA', toitures: 'Toitures' }
 function loadAgentHealth() {
   API('/api/admin/dashboard?resource=agent-health').then(data => {
     const body = document.getElementById('health-body')
@@ -1178,6 +1198,8 @@ function renderAgentStats(a) {
   if (a.slug === 'marco') return `<span><strong>${s.articlesTotal ?? 0}</strong> articles</span><span><strong>${s.topicsPending ?? 0}</strong> sujets en attente</span>`
   if (a.slug === 'chloe') return `<span><strong>${s.sentToday ?? 0}</strong>/${a.config?.daily_limit ?? '—'} envoyés aujourd'hui <a href="#" onclick="editDailyLimit('${a.slug}',${a.config?.daily_limit ?? 25});return false;" title="Modifier la limite quotidienne">✏️</a></span><span><strong>${s.prospectsPending ?? 0}</strong> en attente</span><span><strong>${s.repliesTotal ?? 0}</strong> réponses</span><span><strong>${s.unsubscribesTotal ?? 0}</strong> désinscrits</span>`
   if (a.slug === 'margaux') return `<span>Pipeline et KPI : onglets « Pipeline » et « KPI »</span>`
+  if (a.slug === 'paul') return `<span>Mode ${a.config?.mode === 'auto' ? 'automatique' : 'validation'} — onglet « Paul - Partenaires »</span>`
+  if (a.slug === 'rose') return `<span>Rien ne part sans votre validation — onglet « Rose - Clients et avis »</span>`
   if (a.slug === 'hugo') return `<span><strong>${s.sentToday ?? 0}</strong> relances aujourd'hui</span><span><strong>${s.awaitingFollowup1 ?? 0}</strong> attente relance 1</span><span><strong>${s.awaitingFollowup2 ?? 0}</strong> attente relance 2</span>`
   return ''
 }

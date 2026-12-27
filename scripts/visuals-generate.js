@@ -114,6 +114,8 @@ const AVATARS = [
   { slug: 'margaux', bg: 'amber (#f59e0b) to orange (#f97316)', who: 'Margaux, the sales pipeline and figures analyst: a woman in her thirties with an auburn bob, crisp white shirt and a small amber scarf, confident analytical look.' },
   { slug: 'sacha', bg: 'fuchsia (#c026d3) to light orchid (#e879f9)', who: 'Sacha, who prospects building managers (syndics): a person in their late twenties with short platinum hair, charcoal turtleneck, open approachable smile.' },
   { slug: 'max', bg: 'deep navy (#1e3a8a) to warm gold (#d4a017)', who: 'Max, the chief of all the agents who coordinates the team and briefs the founder: a man in his early fifties with short salt-and-pepper hair, neat short grey beard, navy blazer over a light blue open-collar shirt, calm confident leader look.' },
+  { slug: 'paul', bg: 'deep amber (#b45309) to sunny yellow (#facc15)', who: 'Paul, who builds partnerships with roofers, solar panel installers and façade companies: a man in his late thirties with short dark-blond hair and a trimmed beard, olive work shirt with rolled-up sleeves over a grey T-shirt, friendly down-to-earth handshake-ready smile.' },
+  { slug: 'rose', bg: 'crimson (#be123c) to soft pink (#fda4af)', who: 'Rose, who looks after existing clients and asks them for reviews: a woman in her fifties with short wavy silver hair, small pearl earrings, soft burgundy knit cardigan over a cream top, warm attentive smile.' },
 ]
 
 // Réessaie sur limite de débit (429, non facturé) : 20 s, 40 s, 80 s.

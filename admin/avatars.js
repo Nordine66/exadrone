@@ -3,7 +3,7 @@
 // Tant qu'un portrait manque, l'icône actuelle reste affichée, avec les mêmes animations d'état.
 // États : idle (respiration, clignement, léger mouvement de tête), working, error, paused.
 ;(function () {
-  const PORTRAITS = ['victoria', 'oscar', 'marco', 'alice', 'chloe', 'hugo', 'margaux', 'sacha', 'max']
+  const PORTRAITS = ['victoria', 'oscar', 'marco', 'alice', 'chloe', 'hugo', 'margaux', 'sacha', 'max', 'paul', 'rose']
   const LOOP_VIDEO = {} // version CSS retenue le 27/12/2026 (pas de boucle vidéo)
   const STATE_LABEL = { idle: 'Au repos', working: 'Au travail', error: 'Erreur', paused: 'En pause' }
 

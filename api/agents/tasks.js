@@ -149,6 +149,7 @@ module.exports = async (req, res) => {
     case 'alice': return handleAlice(req, res)
     case 'margaux': return handleMargaux(req, res)
     case 'max': return handleMax(req, res)
+    case 'paul': case 'rose': return handleAgentModule(req, res)
     default: return res.status(400).json({ error: 'agent requis : blog-writer, followup, outreach, alice ou margaux' })
   }
 }
@@ -1350,6 +1351,26 @@ async function handleMargaux(req, res) {
   } catch (e) {
     console.error('Margaux error:', e)
     return res.status(500).json({ error: e.message })
+  }
+}
+
+// ── Paul (partenaires) et Rose (clients existants) ─────────────────────────────
+// Chaque agent a son module lib/<agent>/task.js : run({ supabase, action,
+// trigger, settings }). Même fonction Vercel (limite de 12). Un agent en pause,
+// ou la pause générale, ne prépare ni n'envoie rien.
+async function handleAgentModule(req, res) {
+  const slug = req.query.agent
+  let mod
+  try { mod = require(`../../lib/${slug}/task`) } catch (e) { return res.status(200).json({ message: `${slug} : module absent de ce déploiement.` }) }
+  const supabase = getSupabase()
+  if (await isAgentBlocked(supabase, slug)) return res.status(200).json({ message: `${slug} est en pause — rien n'est préparé ni envoyé.` })
+  try {
+    const settings = await getSettings(supabase)
+    const r = await mod.run({ supabase, action: String(req.query.action || 'daily'), trigger: isCronCall(req) ? 'cron' : 'admin', settings, cron: isCronCall(req) })
+    return res.status(200).json(r)
+  } catch (e) {
+    console.error(`${slug} error:`, e)
+    return res.status(500).json({ error: mod.migrationMessage && mod.isMigrationError?.(e) ? mod.migrationMessage : e.message })
   }
 }
 
