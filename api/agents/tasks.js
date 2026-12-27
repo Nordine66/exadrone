@@ -201,6 +201,12 @@ async function handleBlogWriter(req, res) {
       const out = action === 'weekly-prepare'
         ? await weekly.prepareStep(supabase, { deadline: Date.now() + 280000, instructions: instructionsPromptBlock(marcoAgent), sendEmail: notifyMod.sendToNordine })
         : await weekly.publishStep(supabase, { deadline: Date.now() + 280000, sendEmail: notifyMod.sendToNordine })
+      // Trace dans les journaux Vercel (aucune donnée personnelle, aucun secret).
+      console.log(JSON.stringify({ evt: 'marco_weekly', action, pass: req.query.pass || null, topic: out.topic || null, status: out.status || null, steps: out.steps || null, published: !!out.published, blocked: !!out.blocked, skipped: out.skipped ? out.message : null, error: out.error || null, reason: out.reason ? String(out.reason).slice(0, 200) : null }))
+      // Une préparation qui échoue n'est plus silencieuse : journal (et message de Max).
+      if (out.error && action === 'weekly-prepare' && (req.query.pass === '19' || !isCronCall(req))) {
+        await logActivity(supabase, { agent: 'marco', kind: 'weekly_blocked', summary: `Préparation hebdomadaire impossible : ${String(out.error).slice(0, 200)}` })
+      }
       return res.status(200).json(out)
     }
     if (!['research', 'draft', 'recheck', 'autofix', 'autofix-sweep'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
