@@ -41,6 +41,13 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: 'Une erreur est survenue, veuillez réessayer.' })
   }
 
+  // Journal d'activité (et message immédiat de Max sur Telegram).
+  await require('../lib/activity').logActivity(supabase, {
+    agent: null, kind: 'contact_lead',
+    summary: `Formulaire de contact : ${String(company).trim() || String(name).trim()} — ${String(buildingType).trim()} (${String(organizationType).trim()})${message ? ` — « ${String(message).trim().slice(0, 160)} »` : ''}`,
+    meta: { source: source ? String(source).trim() : 'contact_form' }
+  })
+
   const fallback = process.env.NOTIFICATION_EMAIL
   if (fallback) {
     try {

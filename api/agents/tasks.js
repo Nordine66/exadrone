@@ -136,6 +136,9 @@ module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-token, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
+  // Webhook Telegram de Max (/api/telegram) : authentifié par son propre
+  // en-tête secret (X-Telegram-Bot-Api-Secret-Token), vérifié dans le handler.
+  if (req.query.agent === 'max-telegram') return handleMaxTelegram(req, res)
   if (!isAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' })
 
   switch (req.query.agent) {
@@ -145,6 +148,7 @@ module.exports = async (req, res) => {
     case 'outreach': return handleOutreach(req, res)
     case 'alice': return handleAlice(req, res)
     case 'margaux': return handleMargaux(req, res)
+    case 'max': return handleMax(req, res)
     default: return res.status(400).json({ error: 'agent requis : blog-writer, followup, outreach, alice ou margaux' })
   }
 }
@@ -1345,3 +1349,143 @@ async function handleMargaux(req, res) {
 
 // Internals for scripts/test-agents-dry-run.js (no network side effect by themselves).
 module.exports._test = { draftFirstEmail, followupSystemPrompt, generateSlug }
+
+
+// ── Max (chef des agents, Telegram) ─────────────────────────────────────────────
+// Pas de fonction Vercel de plus : /api/telegram est réécrit vers
+// /api/agents/tasks?agent=max-telegram (vercel.json), et le point de 8:00 passe
+// par ?agent=max&action=brief (cron). Voir lib/max/.
+async function handleMaxTelegram(req, res) {
+  const telegram = require('../../lib/max/telegram')
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST uniquement' })
+  if (!telegram.verifyWebhook(req)) return res.status(401).json({ error: 'Unauthorized' })
+  const update = (req.body && typeof req.body === 'object') ? req.body : {}
+  const supabase = getSupabase()
+  const store = require('../../lib/max/store').supabaseStore(supabase)
+  try {
+    if (update.update_id != null && !(await store.firstSeen(update.update_id))) return res.status(200).json({ ok: true })
+    await maxProcessUpdate(update, { supabase, store, telegram })
+  } catch (e) {
+    console.error('Max : mise à jour non traitée :', e.message)
+  }
+  // Toujours 200 : sinon Telegram renvoie la même mise à jour en boucle.
+  return res.status(200).json({ ok: true })
+}
+
+async function maxProcessUpdate(update, { supabase, store, telegram }) {
+  const agent = require('../../lib/max/agent')
+  const msg = update.message
+  const cb = update.callback_query
+  const chat = msg?.chat || cb?.message?.chat
+  if (!chat) return
+  const chatId = String(chat.id)
+  const allowed = telegram.allowedChat()
+  const text = String(msg?.text || '').trim()
+
+  // Tant que TELEGRAM_ALLOWED_CHAT_ID n'est pas réglé : seule la commande /id répond.
+  if (!allowed) {
+    if (msg && /^\/id(@\w+)?$/i.test(text) && chat.type === 'private') {
+      await telegram.sendMessage(chatId, `Ton identifiant de conversation : ${chatId}\n\nDans Vercel (Settings → Environment Variables, Production), crée TELEGRAM_ALLOWED_CHAT_ID avec cette valeur, puis redéploie. Ensuite /id ne répondra plus et je ne parlerai qu'à toi.`)
+    }
+    return
+  }
+  if (chatId !== allowed) {
+    const who = msg?.from || cb?.from || {}
+    await logActivity(supabase, { agent: 'max', kind: 'max_refused_chat', summary: `Max : message Telegram ignoré d'une autre conversation (id ${chatId}${who.username ? `, @${who.username}` : ''}) — aucune réponse envoyée`, meta: { chat_id: chatId, type: chat.type } })
+    return
+  }
+
+  const data = require('../../lib/max/data').create({ supabase })
+
+  // ── Boutons « ✅ Confirmer » / « ❌ Annuler » ──
+  if (cb) {
+    const m = /^([cx]):(.+)$/.exec(String(cb.data || ''))
+    if (!m) { await telegram.answerCallback(cb.id).catch(() => {}); return }
+    const confirm = m[1] === 'c'
+    const p = await store.claimPending(m[2], confirm ? 'confirmée' : 'annulée')
+    const messageId = cb.message?.message_id
+    if (!p) {
+      const old = await store.getPending(m[2])
+      await telegram.answerCallback(cb.id, old && old.status !== 'en attente' ? `Déjà traité (${old.status}).` : 'Demande expirée (plus de 24 h) : redemande-moi.').catch(() => {})
+      return
+    }
+    if (!confirm) {
+      await telegram.answerCallback(cb.id, 'Annulé').catch(() => {})
+      if (messageId) await telegram.editMessage(chatId, messageId, `${p.summary}\n\n❌ Annulé : rien n'a été fait.`).catch(() => {})
+      await store.append(chatId, 'assistant', `[Action annulée par Nordine : ${p.summary}]`)
+      return
+    }
+    await telegram.answerCallback(cb.id, 'C\'est parti').catch(() => {})
+    let line
+    try {
+      const result = await data.execute(p.tool, p.args || {})
+      await store.finishPending(p.id, 'confirmée', result)
+      line = `✅ Fait : ${result}`
+    } catch (e) {
+      await store.finishPending(p.id, 'échec', e.message)
+      line = `⚠️ Échec : ${String(e.message).slice(0, 300)}. Rien d'autre n'a été modifié.`
+    }
+    if (messageId) await telegram.editMessage(chatId, messageId, `${p.summary}\n\n${line}`).catch(() => telegram.sendMessage(chatId, line))
+    else await telegram.sendMessage(chatId, line)
+    await store.append(chatId, 'assistant', `[${p.summary}] ${line}`)
+    return
+  }
+
+  if (!msg) return
+  if (!text) { await telegram.sendMessage(chatId, 'Je ne lis que les messages texte pour l\'instant.'); return }
+
+  // ── Commandes (sans IA, gratuites) ──
+  if (text.startsWith('/')) {
+    const cmd = text.split(/\s+/)[0].replace(/@\w+$/, '').toLowerCase()
+    if (cmd === '/id') { await telegram.sendMessage(chatId, 'Max est déjà réservé à cette conversation.'); return }
+    let out
+    try { out = await agent.command(cmd, data, store) } catch (e) { out = `Données indisponibles : ${String(e.message).slice(0, 200)}` }
+    await telegram.sendMessage(chatId, out || `Commande inconnue. ${agent.AIDE}`)
+    return
+  }
+
+  // ── Message libre : Claude avec les outils de Max ──
+  const { data: me } = await supabase.from('agents').select('status').eq('slug', 'max').maybeSingle()
+  if (me?.status === 'paused') { await telegram.sendMessage(chatId, 'Je suis en pause (onglet Agents de l\'admin). Les commandes /brief, /kpi, /actions, /alice, /concurrents et /agents fonctionnent toujours.'); return }
+  const spent = await agent.monthSpentEur(supabase)
+  const cap = agent.budgetEur()
+  if (spent >= cap) {
+    await require('../../lib/max/notify').maxBudgetOnce(supabase, spent, cap)
+    await telegram.sendMessage(chatId, `Plafond du mois atteint (${spent.toFixed(2).replace('.', ',')} € sur ${cap} €) : je ne réponds plus qu'aux commandes jusqu'au 1er du mois. /aide`)
+    return
+  }
+  await telegram.typing(chatId)
+  await store.append(chatId, 'user', text)
+  let out
+  try {
+    out = await agent.converse({ text, chatId, data, store, supabase })
+  } catch (e) {
+    await telegram.sendMessage(chatId, `Je n'arrive pas à joindre l'IA pour le moment (${String(e.message).slice(0, 120)}). Les commandes /brief, /kpi, /actions… fonctionnent toujours.`)
+    return
+  }
+  await store.append(chatId, 'assistant', out.reply)
+  await telegram.sendMessage(chatId, out.reply)
+  for (const p of out.pendings) {
+    await telegram.sendMessage(chatId, `${p.summary}\n\nJe le fais ?`, { buttons: agent.confirmButtons(p.id) })
+  }
+}
+
+// Point du matin (cron 6 h et 7 h UTC : n'envoie qu'à 8 h, heure de Paris).
+async function handleMax(req, res) {
+  const action = req.query.action || 'brief'
+  if (action !== 'brief') return res.status(400).json({ error: 'action inconnue' })
+  const telegram = require('../../lib/max/telegram')
+  const chat = telegram.allowedChat()
+  if (!telegram.configured() || !chat) return res.status(200).json({ message: 'Max : Telegram pas encore connecté.' })
+  const hour = Number(new Date().toLocaleString('fr-FR', { hour: '2-digit', hour12: false, timeZone: 'Europe/Paris' }))
+  if (isCronCall(req) && hour !== 8) return res.status(200).json({ message: `Pas 8 h à Paris (${hour} h) : rien à envoyer.` })
+  const supabase = getSupabase()
+  const { data: me } = await supabase.from('agents').select('status').eq('slug', 'max').maybeSingle()
+  if (me?.status === 'paused') return res.status(200).json({ message: 'Max est en pause.' })
+  const store = require('../../lib/max/store').supabaseStore(supabase)
+  const data = require('../../lib/max/data').create({ supabase })
+  const { text, nightIds } = await require('../../lib/max/agent').brief(data, store)
+  await telegram.sendMessage(chat, text)
+  await store.markSent(nightIds)
+  return res.status(200).json({ message: 'Point du jour envoyé.', lines: text.split('\n').length })
+}

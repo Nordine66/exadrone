@@ -38,6 +38,7 @@ module.exports = async (req, res) => {
     case 'marco': return handleMarco(req, res, supabase)
     case 'seo': return handleSeo(req, res, supabase)
     case 'margaux': return handleMargaux(req, res, supabase)
+    case 'max': return handleMax(req, res, supabase)
     default: return res.status(400).json({ error: 'resource requis : stats, leads, agents, prospects, emails, analytics, exclusions, duplicates, quotes ou roofs' })
   }
 }
@@ -1647,4 +1648,49 @@ async function handleMargaux(req, res, supabase) {
     if (missing019(e)) return res.status(200).json({ migrationMissing: true, message: MIGRATION_019, meta })
     return res.status(400).json({ error: e.message })
   }
+}
+
+
+// ── Max (Telegram) : état de la connexion et bouton « Connecter » ──────────────
+// Le jeton du bot n'est jamais renvoyé : seulement « présent / absent ».
+async function handleMax(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const telegram = require('../../lib/max/telegram')
+  const agent = require('../../lib/max/agent')
+  const base = { token_present: telegram.configured(), chat_id_set: !!telegram.allowedChat(), budget_eur: agent.budgetEur() }
+  if (req.method === 'GET') {
+    let webhook = null, bot = null, error = null
+    if (base.token_present) {
+      try {
+        const [info, me] = await Promise.all([telegram.webhookInfo(), telegram.getMe()])
+        webhook = { url: info.url || null, pending: info.pending_update_count || 0, last_error: info.last_error_message || null, last_error_at: info.last_error_date ? new Date(info.last_error_date * 1000).toISOString() : null }
+        bot = me.username ? `@${me.username}` : null
+      } catch (e) { error = e.message }
+    }
+    let spent = null
+    try { spent = Math.round((await agent.monthSpentEur(supabase)) * 100) / 100 } catch (e) { /* claude_usage absente */ }
+    return res.status(200).json({ ...base, bot, webhook, error, spent_month_eur: spent })
+  }
+  if (req.method === 'POST' && (req.body || {}).action === 'connect') {
+    if (!base.token_present) return res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN absent de Vercel (Production).' })
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    if (!/^(www\.)?exadrone-enterprise\.com$/.test(host)) return res.status(400).json({ error: 'À faire depuis https://exadrone-enterprise.com/admin/ (pas depuis un aperçu).' })
+    try {
+      await telegram.setWebhook('https://exadrone-enterprise.com/api/telegram')
+      await telegram.setCommands([
+        { command: 'brief', description: 'Le point du jour' },
+        { command: 'kpi', description: 'Objectif du mois et chiffres' },
+        { command: 'actions', description: 'Actions commerciales à faire' },
+        { command: 'alice', description: 'Appels d\'offres de la semaine' },
+        { command: 'concurrents', description: 'Ce que fait la concurrence' },
+        { command: 'agents', description: 'État des agents et coûts' },
+        { command: 'aide', description: 'Ce que Max sait faire' }
+      ])
+      await logActivity(supabase, { agent: 'max', kind: 'admin_action', summary: 'Max connecté à Telegram (webhook et commandes enregistrés)' })
+      return res.status(200).json({ ok: true, message: base.chat_id_set ? 'Max est connecté. Écris-lui sur Telegram.' : 'Webhook enregistré. Envoie /id au bot sur Telegram, puis crée TELEGRAM_ALLOWED_CHAT_ID dans Vercel et redéploie.' })
+    } catch (e) {
+      return res.status(502).json({ error: e.message })
+    }
+  }
+  return res.status(405).json({ error: 'Method not allowed' })
 }

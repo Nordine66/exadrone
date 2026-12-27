@@ -113,6 +113,7 @@ const AVATARS = [
   { slug: 'hugo', bg: 'emerald (#10b981) to mint (#34d399)', who: 'Hugo, who handles follow-up emails: a man in his thirties with dark skin and a short fade haircut, emerald polo shirt, calm reliable smile.' },
   { slug: 'margaux', bg: 'amber (#f59e0b) to orange (#f97316)', who: 'Margaux, the sales pipeline and figures analyst: a woman in her thirties with an auburn bob, crisp white shirt and a small amber scarf, confident analytical look.' },
   { slug: 'sacha', bg: 'fuchsia (#c026d3) to light orchid (#e879f9)', who: 'Sacha, who prospects building managers (syndics): a person in their late twenties with short platinum hair, charcoal turtleneck, open approachable smile.' },
+  { slug: 'max', bg: 'deep navy (#1e3a8a) to warm gold (#d4a017)', who: 'Max, the chief of all the agents who coordinates the team and briefs the founder: a man in his early fifties with short salt-and-pepper hair, neat short grey beard, navy blazer over a light blue open-collar shirt, calm confident leader look.' },
 ]
 
 // Réessaie sur limite de débit (429, non facturé) : 20 s, 40 s, 80 s.
@@ -217,7 +218,8 @@ async function main() {
         compressVideo(raw, path.join(PUB_VIDEO, `${v.id}.mp4`))
       })
     }
-    if (step('avatars')) for (const a of AVATARS) {
+    // node scripts/visuals-generate.js avatars max → un seul avatar
+    if (step('avatars')) for (const a of AVATARS.filter(x => !process.argv[3] || x.slug === process.argv[3])) {
       await attempt(`avatar ${a.slug}`, async () => {
         const open = path.join(RAW, `avatar-${a.slug}.jpg`)
         const first = AVATARS[0].slug === a.slug ? [] : [path.join(RAW, `avatar-${AVATARS[0].slug}.jpg`)].filter(fs.existsSync)
