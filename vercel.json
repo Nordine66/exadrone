@@ -119,6 +119,14 @@
     {
       "path": "/api/agents/tasks?agent=margaux&action=weekly",
       "schedule": "45 6 * * 1"
+    },
+    {
+      "path": "/api/agents/tasks?agent=max&action=brief&utc=6",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=max&action=brief&utc=7",
+      "schedule": "0 7 * * *"
     }
   ],
   "redirects": [
@@ -280,6 +288,10 @@
     {
       "source": "/api/admin/quotes",
       "destination": "/api/admin/dashboard?resource=quotes"
+    },
+    {
+      "source": "/api/telegram",
+      "destination": "/api/agents/tasks?agent=max-telegram"
     },
     {
       "source": "/api/agents/blog-writer",

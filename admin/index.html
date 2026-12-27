@@ -472,7 +472,7 @@
       <div class="topbar">
         <div>
           <div class="topbar-title" id="topbar-title">Agents IA</div>
-          <div class="topbar-subtitle" id="topbar-subtitle">Supervisez Victoria, Marco, Chloé et Hugo</div>
+          <div class="topbar-subtitle" id="topbar-subtitle">Supervisez tous vos agents</div>
         </div>
         <div class="topbar-actions">
           <button class="btn-primary btn-sm" id="refresh-btn">
@@ -496,6 +496,13 @@
           </div>
 
           <div class="agents-grid" id="agents-grid"><div class="empty-state"><span class="spinner"></span></div></div>
+
+          <!-- MAX SUR TELEGRAM — /api/admin/dashboard?resource=max (le jeton n'est jamais affiché) -->
+          <div style="margin-bottom:24px" id="max-panel">
+            <h2 style="font-family:var(--font);font-size:1.05rem;margin-bottom:6px;font-weight:700">👑 Max sur Telegram</h2>
+            <div id="max-status" style="font-size:.88rem;color:var(--muted);margin-bottom:10px">Chargement…</div>
+            <button class="btn btn-primary" id="max-connect-btn" type="button">Connecter Max à Telegram</button>
+          </div>
 
           <!-- ÉTAT DES AGENTS — /api/admin/dashboard?resource=agent-health (lecture seule) -->
           <div style="margin-bottom:24px" id="health-panel">
@@ -925,7 +932,7 @@ authInput.addEventListener('keydown', e => { if (e.key === 'Enter') authBtn.clic
 
 // ── Tabs / navigation ───────────────────────────────────────────────────────
 const TAB_META = {
-  agents: { title: 'Agents IA', subtitle: 'Supervisez Victoria, Marco, Chloé, Hugo, Alice et Margaux' },
+  agents: { title: 'Agents IA', subtitle: 'Supervisez tous vos agents' },
   devis: { title: 'Devis personnalisés', subtitle: "Décrivez le devis à l'IA, ajustez, ajoutez vos photos, téléchargez le PDF" },
   concurrents: { title: 'Concurrents', subtitle: 'Veille d\'Oscar sur informations publiques — on adapte des stratégies, on ne copie jamais' },
   alice: { title: "Alice - Appels d'offres", subtitle: 'Veille BOAMP notée chaque matin — Alice ne contacte jamais un acheteur' },
@@ -1044,7 +1051,8 @@ const AGENT_GRADIENTS = {
   margaux: 'linear-gradient(135deg,#f59e0b,#f97316)',
   oscar: 'linear-gradient(135deg,#0d9488,#22d3ee)',
   alice: 'linear-gradient(135deg,#65a30d,#a3e635)',
-  sacha: 'linear-gradient(135deg,#c026d3,#e879f9)'
+  sacha: 'linear-gradient(135deg,#c026d3,#e879f9)',
+  max: 'linear-gradient(135deg,#1e3a8a,#d4a017)'
 }
 const AGENT_ICONS = {
   victoria: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
@@ -1052,7 +1060,8 @@ const AGENT_ICONS = {
   chloe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>',
   hugo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>',
   // Avatar provisoire de Margaux (en attendant une vraie illustration)
-  margaux: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>'
+  margaux: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>',
+  max: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l5 4 5-7 5 7 5-4-2 12H4Z"/></svg>'
 }
 // Agents that have a dashboard chat (api/agents/console-chat.js VALID_SLUGS).
 const CHAT_AGENTS = ['victoria', 'marco', 'chloe', 'hugo']
@@ -1061,7 +1070,7 @@ let agentHealthBySlug = {}
 let globalSettings = { paused_all: false, test_mode: true }
 
 // ── État des agents ─────────────────────────────────────────────────────────
-const HEALTH_LABELS = { victoria: 'Victoria', marco: 'Marco', chloe: 'Chloé', hugo: 'Hugo', alice: 'Alice', margaux: 'Margaux', oscar: 'Oscar', sacha: 'Sacha', console: 'Console admin', devis: 'Devis IA', toitures: 'Toitures' }
+const HEALTH_LABELS = { victoria: 'Victoria', marco: 'Marco', chloe: 'Chloé', hugo: 'Hugo', alice: 'Alice', margaux: 'Margaux', oscar: 'Oscar', sacha: 'Sacha', max: 'Max', console: 'Console admin', devis: 'Devis IA', toitures: 'Toitures' }
 function loadAgentHealth() {
   API('/api/admin/dashboard?resource=agent-health').then(data => {
     const body = document.getElementById('health-body')
@@ -1088,8 +1097,31 @@ function loadAgentHealth() {
   })
 }
 
+function loadMaxPanel() {
+  const box = document.getElementById('max-status')
+  if (!box) return
+  API('/api/admin/dashboard?resource=max').then(d => {
+    const parts = []
+    parts.push(d.token_present ? `Bot : ${esc(d.bot || 'jeton présent')}` : '⚠️ TELEGRAM_BOT_TOKEN absent de Vercel')
+    parts.push(d.webhook && d.webhook.url ? '✅ Webhook connecté' : '⏳ Webhook non connecté')
+    parts.push(d.chat_id_set ? '✅ Réservé à ta conversation' : '⏳ TELEGRAM_ALLOWED_CHAT_ID à créer (envoie /id au bot)')
+    parts.push(`Coût IA ce mois : ${d.spent_month_eur == null ? '—' : String(d.spent_month_eur).replace('.', ',') + ' €'} / ${d.budget_eur} €`)
+    if (d.webhook && d.webhook.last_error) parts.push(`Dernière erreur Telegram : ${esc(d.webhook.last_error)}`)
+    if (d.error) parts.push(`Erreur : ${esc(d.error)}`)
+    box.innerHTML = parts.join(' · ')
+  }).catch(e => { box.textContent = 'État de Max indisponible.' })
+}
+document.addEventListener('click', (ev) => {
+  if (!ev.target || ev.target.id !== 'max-connect-btn') return
+  if (!confirm('Enregistrer le webhook de Max auprès de Telegram ?')) return
+  API('/api/admin/dashboard?resource=max', { method: 'POST', body: JSON.stringify({ action: 'connect' }) })
+    .then(d => { alert(d.message || d.error || 'OK'); loadMaxPanel() })
+    .catch(e => alert('Échec : ' + (e.message || e)))
+})
+
 function loadAgents() {
   loadAgentHealth()
+  loadMaxPanel()
   API('/api/admin/agents').then(data => {
     if (data.error) return
     markFresh('agents')
