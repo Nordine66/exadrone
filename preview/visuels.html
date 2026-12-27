@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Aperçu visuels (test, non publié)</title>
+<style>
+  :root{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#f8fafc}
+  header{padding:28px 20px 8px;max-width:1100px;margin:0 auto}
+  h1{font-size:1.4rem;margin:0 0 6px}
+  .note{color:var(--muted);font-size:.92rem;line-height:1.5;margin:0}
+  main{max-width:1100px;margin:0 auto;padding:12px 20px 60px;display:grid;gap:28px}
+  h2{font-size:1.05rem;margin:18px 0 0}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  figure img,figure video{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#e2e8f0}
+  figcaption{padding:10px 14px;font-size:.85rem;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .tag{display:inline-block;background:#0f172a;color:#fff;font-size:.72rem;font-weight:600;letter-spacing:.03em;padding:3px 8px;border-radius:6px}
+  .missing{aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:.9rem;background:repeating-linear-gradient(45deg,#f1f5f9 0 12px,#e2e8f0 12px 24px)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Aperçu des visuels générés par IA</h1>
+  <p class="note">Page de test, non référencée et absente du site. Chaque image est une <strong>illustration</strong> générée par IA : ce ne sont pas des chantiers réels d'Exadrone, et il n'y a aucun avant/après.</p>
+</header>
+<main>
+  <section>
+    <h2>Photos (WebP, 1600 px ordinateur / 800 px mobile)</h2>
+    <div class="grid" id="photos"></div>
+  </section>
+  <section>
+    <h2>Vidéos courtes (6 s, sans son)</h2>
+    <div class="grid" id="videos"></div>
+  </section>
+</main>
+<script>
+  const PHOTOS = [
+    ['spray-sr-facade', 'Illustration générée par IA : drone de nettoyage pulvérisant une façade d\'immeuble en pierre (image non réelle, pas un chantier Exadrone)', 'Drone de nettoyage sur une façade'],
+    ['spray-sr-toiture', 'Illustration générée par IA : drone de nettoyage au-dessus d\'une toiture en tuiles du sud de la France (image non réelle, pas un chantier Exadrone)', 'Drone de nettoyage sur une toiture en tuiles'],
+    ['matrice-4e-inspection', 'Illustration générée par IA : drone d\'inspection survolant une toiture (image non réelle, pas un chantier Exadrone)', 'Drone d\'inspection de toiture'],
+    ['air-3s-solaire', 'Illustration générée par IA : petit drone au-dessus de panneaux solaires sur un toit industriel (image non réelle, pas un chantier Exadrone)', 'Drone au-dessus de panneaux solaires'],
+  ]
+  const VIDEOS = [['spray-sr-facade', 'Drone de nettoyage sur une façade'], ['air-3s-solaire', 'Drone au-dessus de panneaux solaires']]
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  const missing = '<div class="missing">Pas encore générée</div>'
+  document.getElementById('photos').innerHTML = PHOTOS.map(([id, alt, cap]) => `
+    <figure>
+      <picture>
+        <source media="(max-width: 700px)" srcset="/images/illustrations/${id}-800.webp">
+        <img src="/images/illustrations/${id}-1600.webp" alt="${esc(alt)}" width="1600" height="900" loading="lazy" onerror="this.closest('picture').outerHTML='${missing.replace(/"/g, '&quot;')}'">
+      </picture>
+      <figcaption><span class="tag">Illustration</span>${esc(cap)}</figcaption>
+    </figure>`).join('')
+  document.getElementById('videos').innerHTML = VIDEOS.map(([id, cap]) => `
+    <figure>
+      <video src="/preview/visuels/${id}.mp4" muted loop playsinline autoplay preload="metadata" aria-label="Illustration vidéo générée par IA : ${esc(cap)} (non réelle)" onerror="this.outerHTML='${missing.replace(/"/g, '&quot;')}'"></video>
+      <figcaption><span class="tag">Illustration</span>${esc(cap)}</figcaption>
+    </figure>`).join('')
+  // Une vidéo absente ne déclenche pas toujours onerror : on vérifie aussi par la source.
+  document.querySelectorAll('video').forEach((v) => v.addEventListener('error', () => { v.outerHTML = missing }, true))
+  document.querySelectorAll('video').forEach((v) => fetch(v.src, { method: 'HEAD' }).then((r) => { if (!r.ok) v.outerHTML = missing }).catch(() => {}))
+</script>
+</body>
+</html>

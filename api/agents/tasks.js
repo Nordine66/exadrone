@@ -188,6 +188,7 @@ async function handleBlogWriter(req, res) {
       // dimanche 18 h / lundi 6 h (heure de Paris).
       if (paused) return res.status(200).json({ message: 'Marco est en pause : pas de publication hebdomadaire.' })
       const weekly = require('../../lib/marco/weekly')
+      require('../../lib/vertex').setOidcToken(req.headers['x-vercel-oidc-token'])
       const notifyMod = require('../../lib/marco/notify')
       const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }))
       const wantDay = action === 'weekly-prepare' ? 0 : 1, wantHour = action === 'weekly-prepare' ? 18 : 6

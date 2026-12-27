@@ -29,3 +29,6 @@ mairies_france_integrale.csv
 # Données Search Console et rapports internes (jamais dans Git ni sur le site)
 seo-data/
 rapports-internes/
+
+# Images de référence privées (jamais publiées)
+.private-refs/
