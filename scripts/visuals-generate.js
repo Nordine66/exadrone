@@ -15,10 +15,13 @@ const path = require('path')
 const ROOT = path.join(__dirname, '..')
 const REFS = path.join(ROOT, '.private-refs')
 const RAW = path.join(REFS, 'out')
-const PUB = path.join(ROOT, 'preview', 'visuels')
+const PUB = path.join(ROOT, 'images', 'illustrations')
+const PUB_VIDEO = path.join(ROOT, 'preview', 'visuels')
 const AVA = path.join(ROOT, 'admin', 'avatars')
 const LEDGER = path.join(RAW, 'ledger.json')
-const BUDGET = 15 // € (comparé à des dollars : marge de sécurité)
+const BUDGET = Number(process.env.VISUALS_BUDGET || 20) // € (comparé à des dollars : marge de sécurité)
+// Crédits Google Cloud valables jusqu'au 13/02/2027 : après, plus aucune génération.
+const CREDIT_END = new Date('2027-02-13T23:59:59+01:00')
 
 // Tarifs publics, en dollars. Image : coût calculé sur les jetons réellement facturés.
 const IMAGE_MODEL = 'gemini-3.1-flash-image'
@@ -80,6 +83,21 @@ const PHOTOS = [
   },
 ]
 
+PHOTOS.push(
+  {
+    id: 'spray-sr-vitres',
+    ref: 'spray_sr.png',
+    alt: 'Illustration générée par IA : drone de nettoyage devant la façade vitrée d\'un immeuble de bureaux (image non réelle, pas un chantier Exadrone)',
+    prompt: `${PHOTO} A large hexacopter cleaning drone hovers about 3 meters in front of the glass curtain-wall façade of a modern five-storey office building in a French business district. The drone must look exactly like the reference image: six black carbon arms with large black two-blade propellers, a plain blue and white central canopy, black landing gear, a vertical black rod ending in a horizontal metal spray bar with four black nozzles. The spray bar projects a fine mist of water onto the glass panels; the wetted glass shows water sheeting. A thin flexible supply hose hangs from the drone down to the ground. Realistic scale: the drone is about 1.5 m wide. Bright overcast daylight, reflections of the sky in the glass, three-quarter view from below. ${NO_TEXT}`,
+  },
+  {
+    id: 'matrice-4e-cartographie',
+    ref: 'm4e.png',
+    alt: 'Illustration générée par IA : drone de cartographie survolant un chantier et des bâtiments (image non réelle, pas un chantier Exadrone)',
+    prompt: `${PHOTO} A compact grey foldable enterprise survey drone flies a mapping mission about 40 meters above a French construction site next to a few buildings with grey and terracotta roofs, seen from a higher elevated viewpoint behind and above the drone so that the site below is visible. The drone must look exactly like the reference image: light grey body, four grey arms with black propellers with orange tips, a gimbal under the nose with a multi-lens camera block (three lenses side by side) pointing straight down. Realistic scale: the drone is about 40 cm wide. Earthworks, a crane, stacked materials and roads visible below, soft morning light. ${NO_TEXT}`,
+  },
+)
+
 const VIDEOS = [
   { id: 'spray-sr-facade', from: 'spray-sr-facade', seconds: 6, prompt: 'Animate this photo as a realistic, steady 6-second shot. The drone hovers in place with spinning propellers and gently moves sideways along the façade while the fine water mist sprays onto the stone. Camera almost static, slight handheld feel. Silent: no dialogue, no music, only faint propeller hum and spray noise. Do not add any text or logo.' },
   { id: 'air-3s-solaire', from: 'air-3s-solaire', seconds: 6, prompt: 'Animate this photo as a realistic, smooth 6-second shot. The drone flies slowly forward above the rows of solar panels, propellers spinning, light reflections shifting on the panels. Camera follows smoothly. Silent: no dialogue, no music, only faint propeller hum. Do not add any text or logo.' },
@@ -89,7 +107,12 @@ const AVATAR_STYLE = 'Stylized 3D character portrait in a modern animated-film s
 const AVATARS = [
   { slug: 'victoria', bg: 'blue (#2563eb) to light sky blue (#38bdf8)', who: 'Victoria, the website reception assistant who answers visitors and books quotes: a woman in her thirties with a light headset microphone, warm smile, navy blazer.' },
   { slug: 'oscar', bg: 'teal (#0d9488) to cyan (#22d3ee)', who: 'Oscar, the competitor watch analyst: a man in his forties with short beard and round glasses, dark green quarter-zip sweater, attentive observant look.' },
-  // Les 6 autres (Marco, Alice, Chloé, Hugo, Margaux, Sacha) seront ajoutés après validation du style.
+  { slug: 'marco', bg: 'violet (#8b5cf6) to indigo (#6366f1)', who: 'Marco, the blog writer and web editor: a man in his thirties with short curly brown hair and light stubble, rust-coloured crew-neck sweater over a white T-shirt, curious creative look.' },
+  { slug: 'alice', bg: 'olive green (#65a30d) to lime (#a3e635)', who: 'Alice, the public tender analyst: a woman in her late forties with grey-streaked hair tied in a bun, thin reading glasses, beige cardigan over a white blouse, precise thoughtful look.' },
+  { slug: 'chloe', bg: 'pink (#ec4899) to coral (#fb7185)', who: 'Chloé, who contacts town halls by email: a young woman in her twenties with long dark braided hair, bright pink blouse, energetic friendly smile.' },
+  { slug: 'hugo', bg: 'emerald (#10b981) to mint (#34d399)', who: 'Hugo, who handles follow-up emails: a man in his thirties with dark skin and a short fade haircut, emerald polo shirt, calm reliable smile.' },
+  { slug: 'margaux', bg: 'amber (#f59e0b) to orange (#f97316)', who: 'Margaux, the sales pipeline and figures analyst: a woman in her thirties with an auburn bob, crisp white shirt and a small amber scarf, confident analytical look.' },
+  { slug: 'sacha', bg: 'fuchsia (#c026d3) to light orchid (#e879f9)', who: 'Sacha, who prospects building managers (syndics): a person in their late twenties with short platinum hair, charcoal turtleneck, open approachable smile.' },
 ]
 
 // Réessaie sur limite de débit (429, non facturé) : 20 s, 40 s, 80 s.
@@ -152,9 +175,14 @@ async function genVideo(_key, label, prompt, image, out, seconds, aspect, resize
   throw new Error('vidéo : délai dépassé (10 min)')
 }
 
-async function toWebp(src, dest, width, quality = 80) {
+// WebP sous un poids maximal (1600 px ≤ 150 Ko, 800 px ≤ 60 Ko) : qualité baissée par paliers.
+async function toWebp(src, dest, width, quality = 80, maxBytes = null) {
   const sharp = require('sharp')
-  await sharp(src).resize({ width, withoutEnlargement: true }).webp({ quality }).toFile(dest)
+  if (!maxBytes) maxBytes = width >= 1200 ? 150 * 1024 : width >= 600 ? 60 * 1024 : 40 * 1024
+  for (let q = quality; q >= 30; q -= 5) {
+    const buf = await sharp(src).resize({ width, withoutEnlargement: true }).webp({ quality: q, effort: 6 }).toBuffer()
+    if (buf.length <= maxBytes || q - 5 < 30) { fs.writeFileSync(dest, buf); return buf.length }
+  }
 }
 function compressVideo(src, dest, extra = []) {
   const { execFileSync } = require('child_process')
@@ -167,7 +195,8 @@ async function main() {
   LOCATION = envLocal('GOOGLE_CLOUD_LOCATION') || 'global'
   if (!PROJECT) throw new Error('GOOGLE_CLOUD_PROJECT absent de .env.local')
   const key = null
-  for (const d of [RAW, PUB, AVA]) fs.mkdirSync(d, { recursive: true })
+  if (Date.now() > CREDIT_END.getTime()) throw new Error('Crédits Google Cloud expirés (13/02/2027) : génération arrêtée, les coûts iraient sur la carte bancaire.')
+  for (const d of [RAW, PUB, PUB_VIDEO, AVA]) fs.mkdirSync(d, { recursive: true })
   const step = (s) => !only || only === s
   const errors = []
   const attempt = async (label, fn) => { try { await fn() } catch (e) { errors.push(`${label} : ${e.message}`); console.log(`! ${label} : ${e.message}`); if (/HTTP 40[123]|budget/.test(e.message)) throw e } }
@@ -178,14 +207,14 @@ async function main() {
         const raw = path.join(RAW, `${p.id}.jpg`)
         await genImage(key, `photo ${p.id}`, p.prompt, [path.join(REFS, p.ref)], raw, '16:9', '2K')
         await toWebp(raw, path.join(PUB, `${p.id}-1600.webp`), 1600)
-        await toWebp(raw, path.join(PUB, `${p.id}-800.webp`), 800, 75)
+        await toWebp(raw, path.join(PUB, `${p.id}-800.webp`), 800)
       })
     }
     if (step('videos')) for (const v of VIDEOS) {
       await attempt(`vidéo ${v.id}`, async () => {
         const raw = path.join(RAW, `${v.id}.mp4`)
         await genVideo(key, `vidéo ${v.id}`, v.prompt, path.join(RAW, `${v.from}.jpg`), raw, v.seconds, '16:9')
-        compressVideo(raw, path.join(PUB, `${v.id}.mp4`))
+        compressVideo(raw, path.join(PUB_VIDEO, `${v.id}.mp4`))
       })
     }
     if (step('avatars')) for (const a of AVATARS) {
@@ -200,7 +229,7 @@ async function main() {
         await toWebp(closed, path.join(AVA, `${a.slug}-blink.webp`), 256, 82)
       })
     }
-    if (step('loop')) {
+    if (only === 'loop') { // plus utilisé : version CSS retenue le 27/12/2026
       await attempt('boucle avatar victoria', async () => {
         const raw = path.join(RAW, 'avatar-victoria-loop.mp4')
         await genVideo(key, 'boucle avatar victoria', 'Animate this character portrait as a calm, seamless idle loop: subtle breathing, one natural blink, a very small head tilt, then return exactly to the starting pose so the clip loops. Camera fixed. Silent: no sound, no dialogue. No text.', path.join(RAW, 'avatar-victoria.jpg'), raw, 4, '9:16', 'crop', 'allow_adult')

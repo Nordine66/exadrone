@@ -4191,3 +4191,12 @@ body:has(#cookieBanner.is-visible) .whatsapp-fab { bottom: 104px; }
    (scripts/check-a-completer.js blocks a deploy while any remain). */
 mark.a-completer { background: #fff3b0; color: #6b4e00; padding: 1px 4px; border-radius: 3px; font-weight: 600; }
 .article-service-link { border-left: 3px solid var(--signal); padding: 10px 0 10px 16px; margin: 18px 0 22px; }
+
+/* Illustrations IA des pages de service et des articles (27/12/2026) */
+.illus-figure { margin: 28px 0 32px; }
+.illus-figure img { aspect-ratio: 1600 / 893; object-fit: cover; }
+.article-body table { width: 100%; border-collapse: collapse; margin: 8px 0 22px; font-size: 1rem; }
+.article-body th, .article-body td { border: 1px solid var(--line-strong); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--steel); }
+.article-body th { color: var(--paper); font-weight: 600; }
+.article-body .landing-figure { margin: 10px 0 26px; }
+@media (max-width: 640px) { .article-body table { display: block; overflow-x: auto; } }

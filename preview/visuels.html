@@ -50,8 +50,8 @@
   document.getElementById('photos').innerHTML = PHOTOS.map(([id, alt, cap]) => `
     <figure>
       <picture>
-        <source media="(max-width: 700px)" srcset="/preview/visuels/${id}-800.webp">
-        <img src="/preview/visuels/${id}-1600.webp" alt="${esc(alt)}" width="1600" height="900" loading="lazy" onerror="this.closest('picture').outerHTML='${missing.replace(/"/g, '&quot;')}'">
+        <source media="(max-width: 700px)" srcset="/images/illustrations/${id}-800.webp">
+        <img src="/images/illustrations/${id}-1600.webp" alt="${esc(alt)}" width="1600" height="900" loading="lazy" onerror="this.closest('picture').outerHTML='${missing.replace(/"/g, '&quot;')}'">
       </picture>
       <figcaption><span class="tag">Illustration</span>${esc(cap)}</figcaption>
     </figure>`).join('')
