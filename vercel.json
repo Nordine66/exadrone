@@ -29,6 +29,14 @@
       "schedule": "0 7 * * 1"
     },
     {
+      "path": "/api/agents/tasks?agent=paul&action=prepare",
+      "schedule": "45 5 * * 1-4"
+    },
+    {
+      "path": "/api/agents/tasks?agent=paul&action=daily",
+      "schedule": "20 6 * * 1-4"
+    },
+    {
       "path": "/api/agents/tasks?agent=blog-writer&action=weekly",
       "schedule": "0 8 * * 1"
     },
