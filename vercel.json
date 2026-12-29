@@ -29,6 +29,14 @@
       "schedule": "0 7 * * 1"
     },
     {
+      "path": "/api/agents/tasks?agent=oscar&action=content-refresh",
+      "schedule": "0 4 3 * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=oscar&action=content-gap",
+      "schedule": "30 4 3 * *"
+    },
+    {
       "path": "/api/agents/tasks?agent=paul&action=prepare",
       "schedule": "45 5 * * 1-4"
     },

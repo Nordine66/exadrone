@@ -1262,6 +1262,17 @@ async function handleOscar(req, res) {
         if (runRow) await supabase.from('oscar_runs').update({ searches: meter.searches, input_tokens: meter.input, output_tokens: meter.output, cost_eur: Number(meter.runEur.toFixed(4)), finished_at: new Date().toISOString() }).eq('id', runRow.id)
       }
     }
+    // Blogs concurrents (migration 027) : passage mensuel le 3 à 04:00 UTC
+    // (sitemaps + nouveaux articles, puis analyse des écarts s'il reste du
+    // temps) et 04:30 UTC (analyse des écarts si elle a été reportée).
+    if (action === 'content-refresh' || action === 'content-gap') {
+      const { runContentRefresh } = require('../../lib/oscar/content-store')
+      const r = await runContentRefresh({ supabase, trigger, gapOnly: action === 'content-gap' })
+      if (action === 'content-refresh' || r.summary.gap) {
+        await logActivity(supabase, { agent: 'oscar', kind: 'competitor_watch', summary: `Blogs concurrents : ${r.pages_fetched} article(s) lu(s), ${r.changes_found} nouvel(s) article(s) important(s)${r.summary.gap?.added != null ? `, ${r.summary.gap.added} suggestion(s) ajoutée(s) pour Marco` : r.summary.gap?.pending ? ', analyse des écarts reportée à 04:30' : ''}, ${r.cost_eur.toFixed(2)} € (mois : ${r.month_eur.toFixed(2)} €)${r.budget_stopped ? ' — BUDGET ATTEINT, arrêt' : ''}`, meta: r })
+      }
+      return res.status(200).json(r)
+    }
     const r = await oscar.runDaily({ supabase, trigger, sendEmail: isCronCall(req) ? sendEmail : null, forceSearch: action === 'discover' })
     await logActivity(supabase, { agent: 'oscar', kind: 'competitor_watch', summary: `Veille concurrents : ${r.pages_fetched} page(s) lue(s), ${r.searches} recherche(s), ${r.changes_found} changement(s), ${r.cost_eur.toFixed(2)} € (mois : ${r.month_eur.toFixed(2)} €)${r.budget_stopped ? ' — BUDGET ATTEINT, arrêt' : ''}`, meta: r })
     return res.status(200).json(r)

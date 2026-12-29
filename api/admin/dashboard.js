@@ -22,6 +22,7 @@ module.exports = async (req, res) => {
 
   switch (req.query.resource) {
     case 'oscar': return handleOscar(req, res, supabase)
+    case 'oscar-content': return handleOscarContent(req, res, supabase)
     case 'stats': return handleStats(req, res, supabase)
     case 'leads': return handleLeads(req, res, supabase)
     case 'agents': return handleAgents(req, res, supabase)
@@ -1104,6 +1105,37 @@ async function handleAgentHealth(req, res, supabase) {
 // vues dans les bibliothèques publiques, poids du score, réglages d'alerte.
 const MIGRATION_020 = 'Migration 020 non exécutée dans Supabase : la veille concurrentielle d\'Oscar n\'est pas encore disponible.'
 const missing020 = (error) => error && /competitor|oscar_|does not exist|schema cache/i.test(error.message || '')
+
+// Onglet Blog — « Suggestions d'Oscar » (blogs concurrents, migration 027).
+// GET : suggestions, articles par concurrent, dernière analyse.
+// POST {action: 'approve'|'reject', id} : décision de Nordine (approuvé = sujet
+//   ajouté à la fin du plan de Marco) ; {action: 'import'} : charge la première
+//   analyse (fichier) une fois la migration exécutée.
+async function handleOscarContent(req, res, supabase) {
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
+  const store = require('../../lib/oscar/content-store')
+  try {
+    if (req.method === 'GET') return res.status(200).json(await store.overview(supabase))
+    if (req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+      if (body.action === 'import') {
+        const r = await store.importInitial(supabase)
+        if (r.error) return res.status(400).json(r)
+        await logActivity(supabase, { agent: 'oscar', kind: 'content_import', summary: `Analyse des blogs concurrents chargée : ${r.pages} pages, ${r.suggestions} suggestion(s) pour Marco${r.skipped.length ? ` (non approuvés, ignorés : ${r.skipped.join(', ')})` : ''}`, meta: r })
+        return res.status(200).json(r)
+      }
+      if (['approve', 'reject'].includes(body.action) && body.id) {
+        const r = await store.decide(supabase, String(body.id), body.action)
+        return res.status(r.status || 200).json(r)
+      }
+      return res.status(400).json({ error: 'Action inconnue' })
+    }
+    return res.status(405).json({ error: 'Méthode non autorisée' })
+  } catch (e) {
+    if (store.missing027(e) || /Migration 027/.test(e.message)) return res.status(200).json({ migrationMissing: true, message: store.MIGRATION_027 })
+    return res.status(500).json({ error: e.message })
+  }
+}
 
 async function handleOscar(req, res, supabase) {
   if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Non autorisé' })
