@@ -35,12 +35,14 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'Invalid signature' })
   }
 
-  // Paul / Rose : rebonds et plaintes de leurs emails (événements à cocher sur ce même webhook dans Resend).
+  // Rebonds et plaintes (événements email.bounced / email.complained de ce même webhook) :
+  // chaque agent retrouve ses propres emails par leur identifiant Resend et
+  // s'arrête seul au-delà de 5 % de rebonds ou dès la première plainte.
   if (event.type === 'email.bounced' || event.type === 'email.complained') {
     const type = event.type === 'email.bounced' ? 'bounced' : 'complained'
     const out = {}
-    for (const slug of ['paul', 'rose']) {
-      try { const m = require(`../../lib/${slug}`); if (m.handleEmailEvent) out[slug] = !!(await m.handleEmailEvent(getSupabase(), { resendId: event.data?.email_id, type, notify: m.nordineNotifier?.() || null })) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(`${slug} event:`, e.message) }
+    for (const slug of ['outreach', 'sacha', 'paul', 'rose']) {
+      try { const m = require(slug === 'outreach' ? '../../lib/outreach-events' : `../../lib/${slug}`); if (m.handleEmailEvent) out[slug] = !!(await m.handleEmailEvent(getSupabase(), { resendId: event.data?.email_id, type, notify: m.nordineNotifier?.() || null })) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(`${slug} event:`, e.message) }
     }
     return res.status(200).json({ received: true, ...out })
   }
@@ -68,9 +70,13 @@ module.exports = async (req, res) => {
     await supabase.from('prospects').update({ status: 'replied' }).eq('id', prospect.id)
   }
 
-  // Paul : une réponse d'un partenaire contacté arrête tout et crée l'affaire « Partenaire » dans le pipeline.
+  // Sacha (syndics) puis Paul (partenaires) : une réponse d'une cible contactée arrête tout et crée l'affaire dans le pipeline.
+  let sachaTarget = null
   let paulTarget = null
   if (!prospect) {
+    try { sachaTarget = await require('../../lib/sacha').handleReply(supabase, { email: fromEmail, subject, snippet: bodyText.slice(0, 500) }) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('Sacha reply:', e.message) }
+  }
+  if (!prospect && !sachaTarget) {
     try { paulTarget = await require('../../lib/paul').handleReply(supabase, { email: fromEmail, subject, snippet: bodyText.slice(0, 500) }) } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('Paul reply:', e.message) }
   }
 
@@ -83,8 +89,8 @@ module.exports = async (req, res) => {
   })
 
   await logActivity(supabase, {
-    agent: prospect ? 'chloe' : paulTarget ? 'paul' : null, kind: paulTarget ? 'paul_reply' : 'reply_received',
-    summary: `Réponse reçue de ${fromEmail}${prospect ? ' (prospect — relances de Hugo arrêtées)' : paulTarget ? ` (partenaire contacté par Paul : ${paulTarget.name} — relance annulée, affaire « Partenaire » créée dans le pipeline)` : ''} : « ${subject} » — ${bodyText.slice(0, 160).replace(/\s+/g, ' ')}`,
+    agent: prospect ? 'chloe' : sachaTarget ? 'sacha' : paulTarget ? 'paul' : null, kind: sachaTarget ? 'sacha_reply' : paulTarget ? 'paul_reply' : 'reply_received',
+    summary: `Réponse reçue de ${fromEmail}${prospect ? ' (prospect — relances de Hugo arrêtées)' : sachaTarget ? ` (syndic contacté par Sacha : ${sachaTarget.name} — relance annulée, affaire créée dans le pipeline)` : paulTarget ? ` (partenaire contacté par Paul : ${paulTarget.name} — relance annulée, affaire « Partenaire » créée dans le pipeline)` : ''} : « ${subject} » — ${bodyText.slice(0, 160).replace(/\s+/g, ' ')}`,
     meta: { from: fromEmail, to: toEmail }
   })
 

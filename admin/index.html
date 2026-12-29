@@ -431,6 +431,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           Rose - Clients et avis
         </button>
+        <button class="tab nav-item" data-tab="sacha">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-5h6v5"/></svg>
+          Sacha
+        </button>
         <button class="tab nav-item" data-tab="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
           Vue d'ensemble
@@ -544,6 +548,8 @@
         <!-- PAUL + ROSE TABS — built by admin/paul.js and admin/rose.js -->
         <div class="tab-content" id="tab-paul"></div>
         <div class="tab-content" id="tab-rose"></div>
+        <!-- SACHA TAB — built by admin/sacha.js -->
+        <div class="tab-content" id="tab-sacha"></div>
 
         <!-- ALICE TAB — built by admin/alice.js -->
         <div class="tab-content" id="tab-alice"></div>
@@ -952,6 +958,7 @@ const TAB_META = {
   kpi: { title: 'KPI', subtitle: 'Leads, devis, signatures et coûts par canal — chiffres réels uniquement' },
   paul: { title: 'Paul - Partenaires', subtitle: 'Installateurs solaires, couvreurs, façadiers, nettoyage, maintenance : ceux qui ont déjà les clients' },
   rose: { title: 'Rose - Clients et avis', subtitle: 'Avis Google et entretien pour vos clients — rien ne part sans votre validation' },
+  sacha: { title: 'Sacha', subtitle: 'Syndics de copropriété et bailleurs : cibles sourcées, emails à valider, envois et délivrabilité' },
   toitures: { title: 'Prospection toitures', subtitle: "Repérez les grands toits sales d'une zone et à qui ils appartiennent" },
   overview: { title: "Vue d'ensemble", subtitle: 'Activité commerciale récente' },
   leads: { title: 'Leads', subtitle: 'Toutes les demandes de devis reçues sur le site' },
@@ -994,6 +1001,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'kpi' && window.MargauxTabs) window.MargauxTabs.openKpi()
     if (name === 'paul' && window.PaulTab) window.PaulTab.open()
     if (name === 'rose' && window.RoseTab) window.RoseTab.open()
+    if (name === 'sacha' && window.SachaTab) window.SachaTab.open()
     if (name === 'seo' && window.SeoTab) window.SeoTab.open()
     if (name === 'blog' && window.MarcoWorkflow) window.MarcoWorkflow.load()
   })
@@ -1200,6 +1208,7 @@ function renderAgentStats(a) {
   if (a.slug === 'margaux') return `<span>Pipeline et KPI : onglets « Pipeline » et « KPI »</span>`
   if (a.slug === 'paul') return `<span>Mode ${a.config?.mode === 'auto' ? 'automatique' : 'validation'} — onglet « Paul - Partenaires »</span>`
   if (a.slug === 'rose') return `<span>Rien ne part sans votre validation — onglet « Rose - Clients et avis »</span>`
+  if (a.slug === 'sacha') return `<span>Mode ${a.config?.mode === 'auto' ? 'automatique' : 'validation'} — onglet « Sacha »</span>`
   if (a.slug === 'hugo') return `<span><strong>${s.sentToday ?? 0}</strong> relances aujourd'hui</span><span><strong>${s.awaitingFollowup1 ?? 0}</strong> attente relance 1</span><span><strong>${s.awaitingFollowup2 ?? 0}</strong> attente relance 2</span>`
   return ''
 }
@@ -2034,6 +2043,7 @@ function scoreLabel(s) { return s === 'hot' ? '🔥 Chaud' : s === 'warm' ? '�
 <script src="/admin/alice.js"></script>
 <script src="/admin/margaux.js"></script>
 <script src="/admin/paul.js"></script>
+<script src="/admin/sacha.js"></script>
 <script src="/admin/marco.js"></script>
 <script src="/admin/oscar-content.js"></script>
 <script src="/admin/seo.js"></script>

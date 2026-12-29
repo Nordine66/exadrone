@@ -147,6 +147,14 @@
     {
       "path": "/api/agents/tasks?agent=max&action=brief&utc=7",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=sacha&action=prepare",
+      "schedule": "15 5 * * *"
+    },
+    {
+      "path": "/api/agents/tasks?agent=sacha&action=daily",
+      "schedule": "15 6 * * *"
     }
   ],
   "redirects": [
