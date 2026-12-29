@@ -189,16 +189,14 @@ async function handleBlogWriter(req, res) {
       return res.status(200).json(out.skipped ? { message: out.message } : { success: true, draft: out.draft, message: `Sujet proposé : « ${out.draft.topic} » — à approuver dans l'onglet Blog.` })
     }
     if (action === 'weekly-prepare' || action === 'weekly-publish') {
-      // Publication hebdomadaire (lib/marco/weekly.js). Crons en UTC doublés pour
-      // tenir l'heure de Paris été comme hiver : le code ne fait rien avant
-      // dimanche 18 h / lundi 6 h (heure de Paris).
+      // Publication automatique, 3 par semaine (lib/marco/weekly.js). Crons en UTC
+      // doublés pour tenir l'heure de Paris été comme hiver : le code ne fait rien
+      // hors des fenêtres dim./mar./jeu. 18 h – 21 h et lun./mer./ven. 6 h – 7 h.
       if (paused) return res.status(200).json({ message: 'Marco est en pause : pas de publication hebdomadaire.' })
       const weekly = require('../../lib/marco/weekly')
       require('../../lib/vertex').setOidcToken(req.headers['x-vercel-oidc-token'])
       const notifyMod = require('../../lib/marco/notify')
-      const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }))
-      const wantDay = action === 'weekly-prepare' ? 0 : 1, wantHour = action === 'weekly-prepare' ? 18 : 6
-      if (isCronCall(req) && (parisNow.getDay() !== wantDay || parisNow.getHours() < wantHour)) return res.status(200).json({ message: `Trop tôt (heure de Paris ${parisNow.getHours()} h) : passage suivant.` })
+      if (isCronCall(req) && !weekly.inWindow(action)) return res.status(200).json({ message: `Hors créneau (heure de Paris ${weekly.parisParts(new Date()).h} h) : passage suivant.` })
       const marcoAgent = await getAgent(supabase, 'marco')
       const out = action === 'weekly-prepare'
         ? await weekly.prepareStep(supabase, { deadline: Date.now() + 280000, instructions: instructionsPromptBlock(marcoAgent), sendEmail: notifyMod.sendToNordine })
