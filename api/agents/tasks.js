@@ -6,6 +6,7 @@ const { getSettings, getAgent } = require('../../lib/settings')
 const { isAgentBlocked } = require('../../lib/settings')
 const { sendManagedEmail } = require('../../lib/resend-send')
 const { outreachFooterHtml, chloeSignatureHtml } = require('../../lib/email-footer')
+const dstWriter = require('../../lib/chloe/dst-writer')
 const pricing = require('../../lib/pricing')
 const { SERVICE_PAGES } = require('../../lib/service-pages')
 const { logActivity } = require('../../lib/activity')
@@ -501,7 +502,7 @@ ${COLD_EMAIL_RULES}
 // automatically once a solar-tagged batch is exhausted, no manual switch-back needed.
 const CHLOE_EMAIL_SYSTEM_PROMPT_SOLAR = `Tu es Chloé, d'Exadrone Enterprise (nettoyage de panneaux photovoltaïques par drone).
 
-Angle : l'encrassement des panneaux (poussière, pollen, fientes, mousses) fait perdre 5 à 15 % de production — utilise UNIQUEMENT cette fourchette, jamais d'autre pourcentage. Si des « Chiffres » sont fournis, reprends l'ordre de grandeur en euros par an tel quel (« de l'ordre de X à Y € par an »), jamais comme une certitude ; sans « Chiffres », n'invente aucun montant. Si un « Contexte » décrit leurs panneaux vus du ciel, pars de là avec prudence (« sur la vue aérienne, vos panneaux semblent… »).
+Angle : l'encrassement des panneaux (poussière, pollen, fientes, mousses) coûte en moyenne 3 à 4 % de la production photovoltaïque mondiale selon l'IEA PVPS (rapport 2022) — c'est le SEUL chiffre autorisé, présenté comme une moyenne, jamais comme leur perte à eux ; aucun autre pourcentage. Si des « Chiffres » sont fournis, reprends l'ordre de grandeur en euros par an tel quel (« de l'ordre de X à Y € par an »), jamais comme une certitude ; sans « Chiffres », n'invente aucun montant. Si un « Contexte » décrit leurs panneaux vus du ciel, pars de là avec prudence (« sur la vue aérienne, vos panneaux semblent… »).
 Ce que nous résolvons : un nettoyage par drone récupère cette production, sans que personne ne marche sur les panneaux.
 But du message : un appel de 10 minutes pour chiffrer leur perte réelle.
 
@@ -520,7 +521,7 @@ const CHLOE_EMAIL_SYSTEM_PROMPT_SUBCONTRACT = `Tu es Chloé, d'Exadrone Enterpri
 
 Le destinataire n'est PAS un propriétaire qui veut faire nettoyer ses panneaux : c'est une entreprise de l'énergie solaire (développeur, exploitant, installateur, société de maintenance / O&M, asset manager) qui construit, gère ou entretient des parcs et des toitures solaires pour son compte ou celui de clients. L'offre : devenir son sous-traitant nettoyage par drone.
 
-Angle : l'encrassement ronge la production qu'ils gèrent ou garantissent (5 à 15 % de perte — UNIQUEMENT cette fourchette). Notre rôle : un seul prestataire drone pour plusieurs sites, sans investissement en matériel ni en personnel ; ils gardent la relation client, nous faisons le nettoyage.
+Angle : l'encrassement ronge la production qu'ils gèrent ou garantissent (en moyenne 3 à 4 % de la production selon l'IEA PVPS, rapport 2022 — SEUL chiffre autorisé, jamais d'autre pourcentage). Notre rôle : un seul prestataire drone pour plusieurs sites, sans investissement en matériel ni en personnel ; ils gardent la relation client, nous faisons le nettoyage.
 But du message : un échange de 15 minutes pour voir comment l'intégrer à leurs parcs en gestion.
 Ne propose JAMAIS d'entretenir leurs propres panneaux comme s'ils étaient le client final. Vouvoiement. N'invente aucun site, client ou référence.
 
@@ -532,7 +533,8 @@ ${COLD_EMAIL_RULES}`
 // Chloé quotes numbers and never makes up the maths. Deliberately cautious:
 // ~0.18 kWc per m² of panels, yearly yield by latitude (PVGIS ranges for
 // France), 0.13 € per kWh (between a feed-in tariff and self-consumed power),
-// and the 5-15 % loss Nordine considers realistic for soiled panels.
+// and the IEA PVPS 2022 average soiling loss (3-4 % of production), the only
+// sourced figure we may quote (the old unsourced 5-15 % was removed).
 function solarGainFigures(roof) {
   if (!roof) return null
   const panelM2 = roof.solar_area_m2 || (roof.kind === 'centrale' ? Math.round((roof.area_m2 || 0) * 0.4) : 0)
@@ -542,9 +544,9 @@ function solarGainFigures(roof) {
   const kwhYear = kwc * yieldPerKwc
   const round = (n, step) => Math.max(step, Math.round(n / step) * step)
   const fmt = (n) => n.toLocaleString('fr-FR').replace(/\u202f/g, ' ')
-  const lostLow = kwhYear * 0.05
-  const lostHigh = kwhYear * 0.15
-  return `installation d'environ ${fmt(round(kwc, kwc < 100 ? 5 : 10))} kWc (≈ ${fmt(panelM2)} m² de panneaux), production d'environ ${fmt(round(kwhYear, 1000))} kWh par an ; 5 à 15 % perdus = environ ${fmt(round(lostLow, 100))} à ${fmt(round(lostHigh, 100))} kWh par an, soit de l'ordre de ${fmt(round(lostLow * 0.13, 100))} à ${fmt(round(lostHigh * 0.13, 100))} € par an`
+  const lostLow = kwhYear * 0.03
+  const lostHigh = kwhYear * 0.04
+  return `installation d'environ ${fmt(round(kwc, kwc < 100 ? 5 : 10))} kWc (≈ ${fmt(panelM2)} m² de panneaux), production d'environ ${fmt(round(kwhYear, 1000))} kWh par an ; à 3 à 4 % de perte moyenne (IEA PVPS) = environ ${fmt(round(lostLow, 100))} à ${fmt(round(lostHigh, 100))} kWh par an, soit de l'ordre de ${fmt(round(lostLow * 0.13, 100))} à ${fmt(round(lostHigh * 0.13, 100))} € par an`
 }
 
 async function solarRoof(supabase, prospect) {
@@ -645,6 +647,13 @@ function isRoofProspect(prospect) {
 // Buildings / solar farms picked in the "Toitures" tab (roof or PV panel
 // pitch): they carry an aerial photo and jump Chloé's queue.
 const MAP_BATCHES = ['toitures', 'solaire-detecte']
+
+// Communes contactées via leurs services techniques (lib/chloe/communes.js,
+// migration 029). Jamais dans la file automatique : seulement par l'envoi
+// manuel, après accord de Nordine, 20 par jour au plus (test du 30/12/2026).
+const DST_BATCH = 'mairies-dst'
+const DST_DAILY_LIMIT = 20
+const isDstProspect = (prospect) => prospect.csv_batch === DST_BATCH
 const isMapProspect = (prospect) => MAP_BATCHES.includes(prospect.csv_batch)
 
 const CHLOE_EMAIL_SYSTEM_PROMPT_ROOF = `Tu es Chloé, d'Exadrone Enterprise, spécialiste du nettoyage et du démoussage de toitures industrielles et tertiaires par drone.
@@ -1057,6 +1066,27 @@ async function draftFirstEmail(supabase, agent, prospect, { photoUrl = null, sol
   return { subject, bodyHtml }
 }
 
+// Communes (services techniques) : refus et premier contact, d'après toutes
+// les adresses connues de la même commune (même code INSEE, migration 029).
+async function dstContext(supabase, prospect, { unsubscribedSet, alreadyContacted }) {
+  let siblings = []
+  if (prospect.insee_code) {
+    const { data } = await supabase.from('prospects').select('id, email, status, contacted_at').eq('insee_code', prospect.insee_code)
+    siblings = (data || []).filter(p => p.id !== prospect.id)
+  }
+  const emails = [prospect.email, ...siblings.map(p => p.email)].map(normEmail)
+  const refused = emails.some(e => unsubscribedSet.has(e)) || siblings.some(p => p.status === 'unsubscribed')
+  const dejaContactee = siblings.some(p => p.contacted_at || alreadyContacted.has(normEmail(p.email)))
+  return { refused, dejaContactee }
+}
+
+async function draftDstEmail(supabase, prospect, { dejaContactee }) {
+  const d = await dstWriter.writeEmail({ nom: String(prospect.company_name || '').replace(/^Mairie (de |d')/i, '') }, { type: prospect.contact_kind || 'd', nom: prospect.contact_kind === 'c' ? prospect.contact_name : null, fonction: prospect.contact_role }, { dejaContactee, supabase })
+  // Un brouillon qui ne respecte pas les règles n'est jamais envoyé.
+  if (d.check) throw new ClaudeCallError(`Email services techniques refusé par le contrôle : ${d.check}`, { kind: 'empty', agent: 'chloe' })
+  return { subject: d.objet, bodyHtml: dstWriter.toHtml(d.texte) }
+}
+
 // Prospects ticked by hand in the « Envoi manuel » tab per click: each email is
 // written by the AI, so the batch must finish inside the function's 300 s.
 const MANUAL_SEND_MAX = 40
@@ -1072,6 +1102,14 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
     const order = new Map(ids.map((id, i) => [id, i]))
     prospects = (data || []).sort((a, b) => order.get(a.id) - order.get(b.id))
     if (!prospects.length) return { sent: 0, reason: 'Aucun des prospects choisis n\'est encore en attente (déjà envoyés ?)' }
+    // Services techniques des communes : 20 premiers emails par jour au plus.
+    if (prospects.some(isDstProspect)) {
+      const { count } = await supabase.from('outreach_emails').select('id, prospects!inner(csv_batch)', { count: 'exact', head: true })
+        .eq('agent_slug', 'chloe').eq('sequence_step', 0).eq('status', 'sent').eq('prospects.csv_batch', DST_BATCH).gte('sent_at', startOfTodayIso())
+      let room = Math.max(0, DST_DAILY_LIMIT - (count || 0))
+      prospects = prospects.filter(p => !isDstProspect(p) || room-- > 0)
+      if (!prospects.length) return { sent: 0, reason: `Services techniques des communes : ${DST_DAILY_LIMIT} emails déjà envoyés aujourd'hui` }
+    }
   } else {
     const dailyLimit = agent?.config?.daily_limit ?? 50
     const todayStart = startOfTodayIso()
@@ -1097,7 +1135,7 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
     }
     take(await fetchPending(supabase, q => q.gt('priority', 0), remaining).catch(() => []))
     if (prospects.length < remaining) take(await fetchPending(supabase, q => q.in('csv_batch', MAP_BATCHES), remaining + prospects.length))
-    if (prospects.length < remaining) take(await fetchPending(supabase, q => q.or(`csv_batch.is.null,csv_batch.not.in.(${MAP_BATCHES.join(',')})`), remaining + prospects.length))
+    if (prospects.length < remaining) take(await fetchPending(supabase, q => q.or(`csv_batch.is.null,csv_batch.not.in.(${[...MAP_BATCHES, DST_BATCH].join(',')})`), remaining + prospects.length))
   }
   if (!prospects.length) return { sent: 0, reason: 'Aucun prospect en attente' }
 
@@ -1110,7 +1148,7 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
   ])
 
   let claudeDown = null
-  const results = { sent: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0, notStarted: 0 }
+  const results = { sent: 0, failed: 0, skippedUnsubscribed: 0, skippedDuplicate: 0, skippedAlreadyClaimed: 0, notStarted: 0, awaitingApproval: 0 }
   const recipients = []
   // No copy to Nordine's inbox: every email Chloé sends is readable in the
   // dashboard "Emails envoyés" tab (his choice, 2026-10-04).
@@ -1136,6 +1174,20 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
     }
     seenThisRun.add(email)
 
+    // Services techniques d'une commune : jamais une commune qui a refusé
+    // (une seule adresse désinscrite suffit), jamais un contact nominatif sans
+    // l'accord de Nordine ; « déjà contactée » change le message.
+    let dst = null
+    if (isDstProspect(prospect)) {
+      dst = await dstContext(supabase, prospect, { unsubscribedSet, alreadyContacted })
+      if (dst.refused) {
+        await supabase.from('prospects').update({ status: 'unsubscribed' }).eq('id', prospect.id)
+        results.skippedUnsubscribed++
+        return
+      }
+      if (prospect.contact_kind === 'c' && !prospect.contact_approved_at) { results.awaitingApproval++; return }
+    }
+
     if (!(await claimProspect(supabase, prospect.id, 'pending', 'contacted', { contacted_at: new Date().toISOString() }))) {
       results.skippedAlreadyClaimed++
       return
@@ -1158,8 +1210,8 @@ async function sendBatch(supabase, settings, agent, { ids = null, paced = false 
       }
       const photoUrl = isMapProspect(prospect) ? await roofPhotoUrl(supabase, prospect) : null
       const solarFigures = !isSubcontractProspect(prospect) && isSolarProspect(prospect) && isMapProspect(prospect) ? solarGainFigures(await solarRoof(supabase, prospect)) : null
-      const { subject, bodyHtml } = await draftFirstEmail(supabase, agent, prospect, { photoUrl, solarFigures })
-      const fullHtml = bodyHtml + chloeSignatureHtml() + outreachFooterHtml(prospect.email)
+      const { subject, bodyHtml } = dst ? await draftDstEmail(supabase, prospect, dst) : await draftFirstEmail(supabase, agent, prospect, { photoUrl, solarFigures })
+      const fullHtml = bodyHtml + chloeSignatureHtml() + outreachFooterHtml(prospect.email, { sourceUrl: prospect.contact_source_url })
       const emailMessageId = `<${crypto.randomUUID()}@exadrone-enterprise.com>`
 
       const sendResult = await sendManagedEmail({
