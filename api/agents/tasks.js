@@ -198,9 +198,12 @@ async function handleBlogWriter(req, res) {
       const notifyMod = require('../../lib/marco/notify')
       if (isCronCall(req) && !weekly.inWindow(action)) return res.status(200).json({ message: `Hors créneau (heure de Paris ${weekly.parisParts(new Date()).h} h) : passage suivant.` })
       const marcoAgent = await getAgent(supabase, 'marco')
+      // Plafond mensuel (MARCO_MONTHLY_BUDGET_EUR) : alerte à 80 %, arrêt à 100 %.
+      const budget = await require('../../lib/marco/budget').check(supabase)
+      if (budget.stopped && action === 'weekly-prepare') return res.status(200).json({ skipped: true, message: `Budget mensuel de Marco atteint (${budget.spent} € sur ${budget.cap} €) : rien n'est préparé jusqu'au 1er du mois.` })
       const out = action === 'weekly-prepare'
         ? await weekly.prepareStep(supabase, { deadline: Date.now() + 280000, instructions: instructionsPromptBlock(marcoAgent), sendEmail: notifyMod.sendToNordine })
-        : await weekly.publishStep(supabase, { deadline: Date.now() + 280000, sendEmail: notifyMod.sendToNordine })
+        : await weekly.publishStep(supabase, { deadline: Date.now() + 280000, sendEmail: notifyMod.sendToNordine, noFix: budget.stopped })
       // Trace dans les journaux Vercel (aucune donnée personnelle, aucun secret).
       console.log(JSON.stringify({ evt: 'marco_weekly', action, pass: req.query.pass || null, topic: out.topic || null, status: out.status || null, steps: out.steps || null, published: !!out.published, blocked: !!out.blocked, skipped: out.skipped ? out.message : null, error: out.error || null, reason: out.reason ? String(out.reason).slice(0, 200) : null }))
       // Une préparation qui échoue n'est plus silencieuse : journal (et message de Max).
@@ -210,6 +213,10 @@ async function handleBlogWriter(req, res) {
       return res.status(200).json(out)
     }
     if (!['research', 'draft', 'recheck', 'autofix', 'autofix-sweep'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
+    {
+      const budget = await require('../../lib/marco/budget').check(supabase)
+      if (budget.stopped) return res.status(isCronCall(req) ? 200 : 402).json({ [isCronCall(req) ? 'message' : 'error']: `Budget mensuel de Marco atteint (${budget.spent} € sur ${budget.cap} €, variable MARCO_MONTHLY_BUDGET_EUR) : plus d'appel IA jusqu'au 1er du mois.` })
+    }
     if (paused) {
       if (isCronCall(req)) return res.status(200).json({ message: 'Marco est en pause — rien à faire.' })
       return res.status(423).json({ error: 'Marco est en pause : approuvez son premier sujet dans l\'onglet Blog pour le réactiver.' })
