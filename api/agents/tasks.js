@@ -1287,7 +1287,11 @@ async function handleOscar(req, res) {
 // ?dry_run=1 stores and scores but sends no digest.
 async function handleAlice(req, res) {
   const supabase = getSupabase()
-  if (await isAgentBlocked(supabase, 'alice')) return res.status(200).json({ message: 'Alice est en pause — aucune veille.' })
+  // Passage sauté ou en échec : toujours une alerte Max (décision du 30/12/2026).
+  if (await isAgentBlocked(supabase, 'alice')) {
+    if (isCronCall(req)) await logActivity(supabase, { agent: 'alice', kind: 'alice_skipped', summary: 'Veille BOAMP du jour sautée : Alice est en pause (ou pause générale active). Aucun appel d\'offres lu.' })
+    return res.status(200).json({ message: 'Alice est en pause — aucune veille.' })
+  }
   const { runAlice } = require('../../lib/alice')
   const dryRun = req.query.dry_run === '1'
   const sendDigest = async ({ subject, html }) => {
@@ -1311,9 +1315,12 @@ async function handleAlice(req, res) {
       summary: `Veille BOAMP${dryRun ? ' (essai sans email)' : ''} : ${summary.fetched} avis lus, ${summary.kept_tenders} appel(s) d'offres et ${summary.kept_awards} attribution(s) retenus, ${summary.scored} noté(s)${summary.pending_scoring ? `, ${summary.pending_scoring} en attente de notation` : ''}, récapitulatif ${summary.digest_sent ? `envoyé (${summary.digest_count})` : 'non envoyé'}`,
       meta: summary
     })
+    // Passage terminé avec une erreur (IA indisponible, collecte incomplète…) : alerte Max.
+    if (summary.error && !dryRun) await logActivity(supabase, { agent: 'alice', kind: 'alice_failed', summary: `Veille BOAMP incomplète : ${String(summary.error).slice(0, 250)}${summary.digest_sent ? '' : ' — aucun récapitulatif envoyé'}` })
     return res.status(200).json(summary)
   } catch (e) {
     console.error('Alice error:', e)
+    await logActivity(supabase, { agent: 'alice', kind: 'alice_failed', summary: `Veille BOAMP en échec : ${String(e.message).slice(0, 250)} — aucun appel d'offres traité, aucun récapitulatif.` })
     return res.status(500).json({ error: e.message })
   }
 }
