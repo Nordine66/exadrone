@@ -144,7 +144,7 @@
   function weeklyPanel(w) {
     if (!w) return ''
     const last = w.last_published ? `« ${esc(w.last_published.title)} » le ${fmtDate(w.last_published.at)}${w.last_published.weekly ? ' (automatique)' : ''}` : 'aucun'
-    return `<div class="mw-note"><b>Publication hebdomadaire automatique : ${w.enabled ? 'active' : 'inactive (MARCO_AUTOPUBLISH n\'est pas à ON)'}</b> — préparation le dimanche à 18 h, publication le lundi à 6 h seulement si tous les contrôles passent, email à chaque fois.<br>
+    return `<div class="mw-note"><b>Publication automatique (3 par semaine) : ${w.enabled ? 'active' : 'inactive (MARCO_AUTOPUBLISH n\'est pas à ON)'}</b> — préparation dimanche, mardi et jeudi soir, publication lundi, mercredi et vendredi entre 6 h et 7 h seulement si tous les contrôles passent, email à chaque fois.<br>
       Sujets du plan : ${w.topics_done} traité(s) sur ${w.plan_total}, ${w.topics_remaining ?? '—'} restant(s)${w.next_topic ? ` · prochain : « ${esc(w.next_topic.topic)} »` : ''} · dernier article publié : ${last}</div>`
   }
 
@@ -158,7 +158,7 @@
         <span class="mw-status" id="mw-status"></span></div>
       ${msg ? `<div class="mw-block">${esc(msg)}</div>` : ''}
       ${weeklyPanel(state.weekly)}
-      <div class="mw-note">Marco ne publie plus rien seul : chaque article passe par vos validations (sujet, réponses terrain, brouillon). Un brouillon bloqué est corrigé automatiquement par Marco (3 tentatives au plus, sans rien inventer) ; quand tous les contrôles passent, il est « Prêt à publier » et vous recevez un email. La publication reste refusée s'il reste une affirmation non étayée, un prix hors grille ou un sujet en doublon.
+      <div class="mw-note"><b>Règles actuelles :</b> 3 articles par semaine au plus, publiés automatiquement le lundi, le mercredi et le vendredi entre 6 h et 7 h (préparés la veille au soir), dans l'ordre du plan puis des sujets d'Oscar que vous avez approuvés. Un article ne part que si tous les contrôles passent (faits vérifiés, prix de la grille, pas de doublon, structure, couverture au moins égale au meilleur concurrent) ; sinon Marco le corrige seul (3 tentatives au plus, sans rien inventer), et s'il reste bloqué le créneau est sauté. Un email vous arrive à chaque fois (« Nouvel article publié » ou « Article bloqué ») ; pour retirer un article : bouton « Dépublier ».
       ${paused ? '<br><b>Marco est en pause</b> : il ne rédige rien tant que vous n\'avez pas approuvé son premier sujet. L\'approbation du premier sujet le réactive.' : ''}
       ${state.pausedAll ? '<br><b>Pause générale active</b> : aucune étape IA ne tournera.' : ''}</div>
       ${open.length ? open.map(card).join('') : '<div class="empty-state" style="padding:18px">Aucun sujet en cours. Cliquez sur « Proposer un sujet ».</div>'}

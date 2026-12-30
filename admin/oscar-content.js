@@ -1,7 +1,7 @@
 // Onglet Blog — « Suggestions d'Oscar » (analyse des blogs concurrents,
 // migration 027). Nordine approuve ou rejette chaque sujet ; un sujet approuvé
 // s'ajoute à la fin du plan de Marco (blog_topics) et suit ses règles
-// (article original, 700 à 1 100 mots, lisibilité, vérification des faits).
+// (article original, 900 à 1 500 mots, lisibilité, vérification des faits).
 // Les URL concurrentes sont une référence pour Nordine : Marco ne les lit pas.
 // Serveur : api/admin/dashboard.js resource=oscar-content, lib/oscar/content-store.js.
 // Dépend des globales du dashboard : API(), esc().
@@ -70,7 +70,7 @@
     if (!d) { root.innerHTML = '<div class="ocx-head"><h2>Suggestions d\'Oscar</h2></div><p class="ocx-sub">Chargement…</p>'; return }
     const head = `<div class="ocx-head"><h2>Suggestions d'Oscar</h2>
       <select id="ocx-show" class="ocx-btn"><option value="proposé">À décider</option><option value="approuvé">Approuvées</option><option value="rejeté">Rejetées</option><option value="all">Toutes</option></select></div>
-      <p class="ocx-sub">Oscar lit les blogs de vos concurrents approuvés (pages publiques, robots.txt respecté) et ne garde que les sujets et mots-clés, jamais leurs textes. Chaque sujet approuvé s'ajoute à la fin du plan de Marco, qui écrit un article original (700 à 1 100 mots) avec vos faits et vos prix, vérifiés avant publication.</p>`
+      <p class="ocx-sub">Oscar lit les blogs de vos concurrents approuvés (pages publiques, robots.txt respecté) et ne garde que les sujets et mots-clés, jamais leurs textes. Chaque sujet approuvé s'ajoute à la fin du plan de Marco, qui écrit un article original (900 à 1 500 mots) avec vos faits et vos prix, vérifiés avant publication.</p>`
     if (d.migrationMissing) { root.innerHTML = head + `<div class="ocx-note">${esc(d.message)}${d.initialFile ? '<br>La première analyse (29/12/2026) est prête : elle sera chargée par un bouton ici une fois la migration exécutée.' : ''}</div>`; return }
     if (d.error) { root.innerHTML = head + `<div class="ocx-note">${esc(d.error)}</div>`; return }
     let html = head

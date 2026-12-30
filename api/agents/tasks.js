@@ -189,20 +189,21 @@ async function handleBlogWriter(req, res) {
       return res.status(200).json(out.skipped ? { message: out.message } : { success: true, draft: out.draft, message: `Sujet proposé : « ${out.draft.topic} » — à approuver dans l'onglet Blog.` })
     }
     if (action === 'weekly-prepare' || action === 'weekly-publish') {
-      // Publication hebdomadaire (lib/marco/weekly.js). Crons en UTC doublés pour
-      // tenir l'heure de Paris été comme hiver : le code ne fait rien avant
-      // dimanche 18 h / lundi 6 h (heure de Paris).
+      // Publication automatique, 3 par semaine (lib/marco/weekly.js). Crons en UTC
+      // doublés pour tenir l'heure de Paris été comme hiver : le code ne fait rien
+      // hors des fenêtres dim./mar./jeu. 18 h – 21 h et lun./mer./ven. 6 h – 7 h.
       if (paused) return res.status(200).json({ message: 'Marco est en pause : pas de publication hebdomadaire.' })
       const weekly = require('../../lib/marco/weekly')
       require('../../lib/vertex').setOidcToken(req.headers['x-vercel-oidc-token'])
       const notifyMod = require('../../lib/marco/notify')
-      const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }))
-      const wantDay = action === 'weekly-prepare' ? 0 : 1, wantHour = action === 'weekly-prepare' ? 18 : 6
-      if (isCronCall(req) && (parisNow.getDay() !== wantDay || parisNow.getHours() < wantHour)) return res.status(200).json({ message: `Trop tôt (heure de Paris ${parisNow.getHours()} h) : passage suivant.` })
+      if (isCronCall(req) && !weekly.inWindow(action)) return res.status(200).json({ message: `Hors créneau (heure de Paris ${weekly.parisParts(new Date()).h} h) : passage suivant.` })
       const marcoAgent = await getAgent(supabase, 'marco')
+      // Plafond mensuel (MARCO_MONTHLY_BUDGET_EUR) : alerte à 80 %, arrêt à 100 %.
+      const budget = await require('../../lib/marco/budget').check(supabase)
+      if (budget.stopped && action === 'weekly-prepare') return res.status(200).json({ skipped: true, message: `Budget mensuel de Marco atteint (${budget.spent} € sur ${budget.cap} €) : rien n'est préparé jusqu'au 1er du mois.` })
       const out = action === 'weekly-prepare'
         ? await weekly.prepareStep(supabase, { deadline: Date.now() + 280000, instructions: instructionsPromptBlock(marcoAgent), sendEmail: notifyMod.sendToNordine })
-        : await weekly.publishStep(supabase, { deadline: Date.now() + 280000, sendEmail: notifyMod.sendToNordine })
+        : await weekly.publishStep(supabase, { deadline: Date.now() + 280000, sendEmail: notifyMod.sendToNordine, noFix: budget.stopped })
       // Trace dans les journaux Vercel (aucune donnée personnelle, aucun secret).
       console.log(JSON.stringify({ evt: 'marco_weekly', action, pass: req.query.pass || null, topic: out.topic || null, status: out.status || null, steps: out.steps || null, published: !!out.published, blocked: !!out.blocked, skipped: out.skipped ? out.message : null, error: out.error || null, reason: out.reason ? String(out.reason).slice(0, 200) : null }))
       // Une préparation qui échoue n'est plus silencieuse : journal (et message de Max).
@@ -212,6 +213,10 @@ async function handleBlogWriter(req, res) {
       return res.status(200).json(out)
     }
     if (!['research', 'draft', 'recheck', 'autofix', 'autofix-sweep'].includes(action)) return res.status(400).json({ error: 'action inconnue' })
+    {
+      const budget = await require('../../lib/marco/budget').check(supabase)
+      if (budget.stopped) return res.status(isCronCall(req) ? 200 : 402).json({ [isCronCall(req) ? 'message' : 'error']: `Budget mensuel de Marco atteint (${budget.spent} € sur ${budget.cap} €, variable MARCO_MONTHLY_BUDGET_EUR) : plus d'appel IA jusqu'au 1er du mois.` })
+    }
     if (paused) {
       if (isCronCall(req)) return res.status(200).json({ message: 'Marco est en pause — rien à faire.' })
       return res.status(423).json({ error: 'Marco est en pause : approuvez son premier sujet dans l\'onglet Blog pour le réactiver.' })
@@ -1289,7 +1294,11 @@ async function handleOscar(req, res) {
 // ?dry_run=1 stores and scores but sends no digest.
 async function handleAlice(req, res) {
   const supabase = getSupabase()
-  if (await isAgentBlocked(supabase, 'alice')) return res.status(200).json({ message: 'Alice est en pause — aucune veille.' })
+  // Passage sauté ou en échec : toujours une alerte Max (décision du 30/12/2026).
+  if (await isAgentBlocked(supabase, 'alice')) {
+    if (isCronCall(req)) await logActivity(supabase, { agent: 'alice', kind: 'alice_skipped', summary: 'Veille BOAMP du jour sautée : Alice est en pause (ou pause générale active). Aucun appel d\'offres lu.' })
+    return res.status(200).json({ message: 'Alice est en pause — aucune veille.' })
+  }
   const { runAlice } = require('../../lib/alice')
   const dryRun = req.query.dry_run === '1'
   const sendDigest = async ({ subject, html }) => {
@@ -1313,9 +1322,12 @@ async function handleAlice(req, res) {
       summary: `Veille BOAMP${dryRun ? ' (essai sans email)' : ''} : ${summary.fetched} avis lus, ${summary.kept_tenders} appel(s) d'offres et ${summary.kept_awards} attribution(s) retenus, ${summary.scored} noté(s)${summary.pending_scoring ? `, ${summary.pending_scoring} en attente de notation` : ''}, récapitulatif ${summary.digest_sent ? `envoyé (${summary.digest_count})` : 'non envoyé'}`,
       meta: summary
     })
+    // Passage terminé avec une erreur (IA indisponible, collecte incomplète…) : alerte Max.
+    if (summary.error && !dryRun) await logActivity(supabase, { agent: 'alice', kind: 'alice_failed', summary: `Veille BOAMP incomplète : ${String(summary.error).slice(0, 250)}${summary.digest_sent ? '' : ' — aucun récapitulatif envoyé'}` })
     return res.status(200).json(summary)
   } catch (e) {
     console.error('Alice error:', e)
+    await logActivity(supabase, { agent: 'alice', kind: 'alice_failed', summary: `Veille BOAMP en échec : ${String(e.message).slice(0, 250)} — aucun appel d'offres traité, aucun récapitulatif.` })
     return res.status(500).json({ error: e.message })
   }
 }
