@@ -1407,6 +1407,14 @@ async function handleAgentModule(req, res) {
 //   (settings.test_mode), tout part vers NOTIFICATION_EMAIL.
 async function handleSacha(req, res) {
   const supabase = getSupabase()
+  // Durée de conservation (Sacha et Paul), même agents en pause : au passage « prepare ».
+  if (req.query.action === 'prepare' && isCronCall(req)) {
+    try {
+      const p = await require('../../lib/prospect/retention').purge(supabase)
+      const n = Object.values(p).reduce((x, r) => x + (r.supprimes || 0), 0)
+      if (n) await logActivity(supabase, { agent: 'sacha', kind: 'retention_purge', summary: `Conservation des données : ${n} contact(s) de prospection supprimé(s) (6 mois sans envoi ou 3 ans sans réponse)`, meta: p })
+    } catch (e) { console.error('retention:', e.message) }
+  }
   if (await isAgentBlocked(supabase, 'sacha')) return res.status(200).json({ message: 'Sacha est en pause — rien n\'est préparé ni envoyé.' })
   const sacha = require('../../lib/sacha')
   const notify = isCronCall(req) ? sacha.nordineNotifier() : null
